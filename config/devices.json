@@ -1,0 +1,44 @@
+{
+  "serial_devices": {
+    "light_source": {
+      "display_name": "光源",
+      "host": "192.168.1.200",
+      "port": 4196,
+      "connect_timeout_ms": 1000,
+      "response_timeout_ms": 2000,
+      "idle_timeout_ms": 100
+    },
+    "three_axis_motor": {
+      "display_name": "三轴电机",
+      "host": "192.168.1.202",
+      "port": 4196,
+      "connect_timeout_ms": 1000,
+      "response_timeout_ms": 2000,
+      "idle_timeout_ms": 100
+    },
+    "delay_module": {
+      "display_name": "延时模块",
+      "host": "192.168.1.201",
+      "port": 4196,
+      "connect_timeout_ms": 1000,
+      "response_timeout_ms": 2000,
+      "idle_timeout_ms": 100
+    },
+    "rail_motor": {
+      "display_name": "导轨电机",
+      "host": "127.0.0.1",
+      "port": 4004,
+      "connect_timeout_ms": 1000,
+      "response_timeout_ms": 2000,
+      "idle_timeout_ms": 100
+    },
+    "serial_laser": {
+      "display_name": "串口激光器",
+      "host": "127.0.0.1",
+      "port": 4005,
+      "connect_timeout_ms": 1000,
+      "response_timeout_ms": 2000,
+      "idle_timeout_ms": 100
+    }
+  }
+}

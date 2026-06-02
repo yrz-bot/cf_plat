@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plat-optics"
+version = "0.1.0"
+description = "PySide2 desktop application for optical-electrical test platform"
+readme = "README.md"
+requires-python = ">=3.8,<3.9"
+dependencies = [
+    "PySide2==5.15.2.1",
+    "shiboken2==5.15.2.1",
+    "numpy==1.24.4",
+    "opencv-python==4.8.1.78",
+    "openpyxl==3.1.5",
+    "reportlab==4.2.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.5",
+]
+packaging = [
+    "pyinstaller==5.13.2",
+]
+
+[project.gui-scripts]
+plat-optics = "plat_optics.app.bootstrap:run"
+
+[tool.setuptools.packages.find]
+include = ["plat_optics*"]
+
+[tool.setuptools.package-data]
+"plat_optics.hardware.sdi_vendor" = ["*.dll"]
+"plat_optics.ui.resources" = ["*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

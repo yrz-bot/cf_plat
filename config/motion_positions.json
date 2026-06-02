@@ -1,0 +1,53 @@
+{
+  "target": {
+    "horizontal_axis_pos": 114953,
+    "targets": [
+      {
+        "label": "四杆",
+        "rotation_axis_pos": 1004
+      },
+      {
+        "label": "USAF",
+        "rotation_axis_pos": 5000
+      },
+      {
+        "label": "十字",
+        "rotation_axis_pos": 12540
+      },
+      {
+        "label": "指示激光",
+        "rotation_axis_pos": 8624
+      },
+      {
+        "label": "4mm星点",
+        "rotation_axis_pos": 27842
+      },
+      {
+        "label": "0.5mm星点",
+        "rotation_axis_pos": 24016
+      },
+      {
+        "label": "0.2mm星点",
+        "rotation_axis_pos": 20200
+      },
+      {
+        "label": "0.1mm星点",
+        "rotation_axis_pos": 16375
+      }
+    ]
+  },
+  "camera": {
+    "horizontal_axis_pos": 16690,
+    "vertical_axis_pos": 66460
+  },
+  "indicator_laser": {
+    "horizontal_axis_pos": 114953,
+    "rotation_axis_pos": 8624
+  },
+  "laser_1064nm": {
+    "horizontal_home_distance": 300000,
+    "vertical_home_distance": 300000,
+    "horizontal_axis_pos": 61960,
+    "vertical_axis_pos": 64340
+  }
+}

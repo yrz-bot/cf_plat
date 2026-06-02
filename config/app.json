@@ -1,0 +1,9 @@
+{
+  "app_name": "光电测试系统软件平台",
+  "data_dir": "data",
+  "database_path": "data/records.db",
+  "image_dir": "data/images",
+  "log_level": "INFO",
+  "serial_log_limit": 1000
+}
+
