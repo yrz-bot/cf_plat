@@ -40,6 +40,10 @@
     "horizontal_axis_pos": 16690,
     "vertical_axis_pos": 66460
   },
+  "highPower_laser": {
+    "horizontal_axis_pos": 16690,
+    "vertical_axis_pos": 66460
+  },
   "indicator_laser": {
     "horizontal_axis_pos": 114953,
     "rotation_axis_pos": 8624
