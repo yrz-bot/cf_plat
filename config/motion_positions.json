@@ -1,6 +1,6 @@
 {
   "target": {
-    "horizontal_axis_pos": 114953,
+    "horizontal_axis_pos": 114021,
     "targets": [
       {
         "label": "四杆",
@@ -12,7 +12,7 @@
       },
       {
         "label": "十字",
-        "rotation_axis_pos": 12540
+        "rotation_axis_pos": 12748
       },
       {
         "label": "指示激光",
@@ -20,38 +20,38 @@
       },
       {
         "label": "4mm星点",
-        "rotation_axis_pos": 27842
+        "rotation_axis_pos": 28022
       },
       {
         "label": "0.5mm星点",
-        "rotation_axis_pos": 24016
+        "rotation_axis_pos": 24189
       },
       {
         "label": "0.2mm星点",
-        "rotation_axis_pos": 20200
+        "rotation_axis_pos": 20370
       },
       {
         "label": "0.1mm星点",
-        "rotation_axis_pos": 16375
+        "rotation_axis_pos": 16550
       }
     ]
   },
   "camera": {
-    "horizontal_axis_pos": 16690,
-    "vertical_axis_pos": 66460
+    "horizontal_axis_pos": 13710,
+    "vertical_axis_pos": 52160
   },
   "highPower_laser": {
-    "horizontal_axis_pos": 16690,
-    "vertical_axis_pos": 66460
+    "horizontal_axis_pos": 6490,
+    "vertical_axis_pos": 144360
   },
   "indicator_laser": {
-    "horizontal_axis_pos": 114953,
-    "rotation_axis_pos": 8624
+    "horizontal_axis_pos": 114153,
+    "rotation_axis_pos": 8824
   },
   "laser_1064nm": {
     "horizontal_home_distance": 300000,
     "vertical_home_distance": 300000,
-    "horizontal_axis_pos": 61960,
-    "vertical_axis_pos": 64340
+    "horizontal_axis_pos": 61060,
+    "vertical_axis_pos": 58340
   }
 }

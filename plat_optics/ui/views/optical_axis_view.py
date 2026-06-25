@@ -773,6 +773,17 @@ class OpticalAxisView(QWidget):
         row.addWidget(btn_h)
         row.addWidget(btn_r)
         body.addLayout(row)
+        high_power_row = QHBoxLayout()
+        high_power_row.addStretch()
+        high_power_h = QPushButton("大功率激光水平到位")
+        high_power_h.setObjectName("primary")
+        high_power_h.clicked.connect(self.set_high_power_laser_horizontal)
+        high_power_v = QPushButton("大功率激光垂直到位")
+        high_power_v.setObjectName("primary")
+        high_power_v.clicked.connect(self.set_high_power_laser_vertical)
+        high_power_row.addWidget(high_power_h)
+        high_power_row.addWidget(high_power_v)
+        body.addLayout(high_power_row)
         self.side_layout.addWidget(frame)
 
     def _add_stage_axis(self) -> None:
@@ -1837,6 +1848,12 @@ class OpticalAxisView(QWidget):
 
     def set_camera_vertical(self) -> None:
         self._send_configured_position("camera", "vertical_axis_pos", "set_vertical_axis_pos", "相机竖直到位指令已发送")
+
+    def set_high_power_laser_horizontal(self) -> None:
+        self._send_configured_position("highPower_laser", "horizontal_axis_pos", "set_horizontal_axis_pos", "大功率激光水平到位指令已发送")
+
+    def set_high_power_laser_vertical(self) -> None:
+        self._send_configured_position("highPower_laser", "vertical_axis_pos", "set_vertical_axis_pos", "大功率激光垂直到位指令已发送")
 
     def set_camera_vertical_zero(self) -> None:
         self._send_cmd("three_axis_motor", "set_vertical_axis_pos_zero", {}, "相机竖直轴正在归零...")

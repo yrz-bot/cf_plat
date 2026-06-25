@@ -11,6 +11,9 @@ import numpy as np
 
 _SDK_INIT_ATTR = "_plat_optics_initialized"
 _SDK_FINALIZE_REGISTERED_ATTR = "_plat_optics_finalize_registered"
+_DLL_SEARCH_HANDLES = []
+_DLL_SEARCH_DIRS = set()
+MV_E_LOAD_LIBRARY = 0x8000000C
 MV_E_NODATA = 0x80000007
 
 
@@ -22,22 +25,123 @@ class MvsNoDataError(RuntimeError):
         super().__init__("MVS 暂无图像数据: ret=0x{:x}".format(self.code))
 
 
-def _sdk_import_dir(sdk_env: str) -> Optional[str]:
+def _bundle_roots() -> List[Path]:
+    roots = []
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    if bundle_root:
+        roots.append(Path(bundle_root).resolve())
+    if getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).resolve().parent)
+    roots.append(Path(__file__).resolve().parents[2])
+
+    seen = set()
+    unique_roots = []
+    for root in roots:
+        text = str(root)
+        if text not in seen:
+            unique_roots.append(root)
+            seen.add(text)
+    return unique_roots
+
+
+def _existing_dirs(paths: List[Path]) -> List[Path]:
+    result = []
+    seen = set()
+    for path in paths:
+        if path.exists() and path.is_dir():
+            resolved = path.resolve()
+            text = str(resolved)
+            if text not in seen:
+                result.append(resolved)
+                seen.add(text)
+    return result
+
+
+def _sdk_import_dirs(sdk_env: str) -> List[str]:
+    candidates = []
     root = os.getenv(sdk_env)
-    if not root:
-        return None
-    candidate = Path(root) / "Samples" / "python" / "MvImport"
-    return str(candidate) if candidate.exists() else None
+    if root:
+        candidates.append(Path(root) / "Samples" / "python" / "MvImport")
+    for bundle_root in _bundle_roots():
+        candidates.extend(
+            [
+                bundle_root / "mvs" / "MvImport",
+                bundle_root / "MvImport",
+            ]
+        )
+    return [str(path) for path in _existing_dirs(candidates)]
+
+
+def _mvs_runtime_dirs(sdk_env: str) -> List[Path]:
+    candidates = []
+    for bundle_root in _bundle_roots():
+        candidates.extend(
+            [
+                bundle_root / "mvs" / "runtime",
+                bundle_root / "mvs" / "runtime" / "ThirdParty",
+            ]
+        )
+
+    if sys.platform == "win32":
+        runtime_arch = "Win64_x64" if sys.maxsize > 2**32 else "Win32_i86"
+        program_files = [
+            os.environ.get("ProgramFiles(x86)"),
+            os.environ.get("ProgramFiles"),
+        ]
+        for base in program_files:
+            if base:
+                candidates.append(Path(base) / "Common Files" / "MVS" / "Runtime" / runtime_arch)
+
+    root = os.getenv(sdk_env)
+    if root:
+        candidates.extend(
+            [
+                Path(root),
+                Path(root) / "Runtime",
+            ]
+        )
+    return _existing_dirs(candidates)
+
+
+def _prepare_dll_search_path(sdk_env: str) -> None:
+    if sys.platform != "win32":
+        return
+    paths = _mvs_runtime_dirs(sdk_env)
+    if not paths:
+        return
+
+    current_path = os.environ.get("PATH", "")
+    current_parts = set(current_path.split(os.pathsep)) if current_path else set()
+    for path in reversed(paths):
+        text = str(path)
+        if text not in current_parts:
+            current_path = text + os.pathsep + current_path
+            current_parts.add(text)
+    os.environ["PATH"] = current_path
+
+    add_dll_directory = getattr(os, "add_dll_directory", None)
+    if add_dll_directory is None:
+        return
+    for path in paths:
+        text = str(path)
+        if text in _DLL_SEARCH_DIRS:
+            continue
+        try:
+            _DLL_SEARCH_HANDLES.append(add_dll_directory(text))
+            _DLL_SEARCH_DIRS.add(text)
+        except OSError:
+            pass
 
 
 def _load_sdk(sdk_env: str):
-    import_dir = _sdk_import_dir(sdk_env)
-    if import_dir and import_dir not in sys.path:
-        sys.path.append(import_dir)
+    _prepare_dll_search_path(sdk_env)
+    for import_dir in reversed(_sdk_import_dirs(sdk_env)):
+        if import_dir not in sys.path:
+            sys.path.insert(0, import_dir)
     try:
         import MvCameraControl_class as sdk  # type: ignore
     except Exception as exc:
-        raise RuntimeError("MVS SDK 不可用: {}".format(exc))
+        raise RuntimeError("MVS SDK ???: {}".format(exc))
     _initialize_sdk(sdk)
     return sdk
 
@@ -98,6 +202,17 @@ def _sdk_value(sdk, name: str) -> int:
 
 
 def _device_enum_mask(sdk) -> int:
+    names = [
+        "MV_GIGE_DEVICE",
+        "MV_USB_DEVICE",
+    ]
+    mask = 0
+    for name in names:
+        mask |= _sdk_value(sdk, name)
+    return mask or _sdk_value(sdk, "MV_GIGE_DEVICE")
+
+
+def _extended_device_enum_mask(sdk) -> int:
     names = [
         "MV_GIGE_DEVICE",
         "MV_USB_DEVICE",
@@ -230,6 +345,15 @@ class MvsCameraAdapter:
         ret = sdk.MvCamera.MV_CC_EnumDevices(_device_enum_mask(sdk), device_list)
         if ret != 0:
             raise RuntimeError("MVS 枚举设备失败: ret=0x{:x}".format(ret))
+        if int(device_list.nDeviceNum) == 0:
+            extended_mask = _extended_device_enum_mask(sdk)
+            if extended_mask and extended_mask != _device_enum_mask(sdk):
+                extended_device_list = sdk.MV_CC_DEVICE_INFO_LIST()
+                extended_ret = sdk.MvCamera.MV_CC_EnumDevices(extended_mask, extended_device_list)
+                if extended_ret == 0:
+                    device_list = extended_device_list
+                elif int(extended_ret) != MV_E_LOAD_LIBRARY:
+                    raise RuntimeError("MVS 枚举设备失败: ret=0x{:x}".format(extended_ret))
         if int(device_list.nDeviceNum) == 0:
             virtual_mask = _virtual_device_enum_mask(sdk)
             if virtual_mask:
