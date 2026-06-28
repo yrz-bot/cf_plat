@@ -18,6 +18,7 @@ from plat_optics.ui.resources.style import APP_QSS
 from plat_optics.ui.views.dashboard_view import DashboardView
 from plat_optics.ui.views.laser_distance_view import LaserDistanceView
 from plat_optics.ui.views.optical_axis_view import OpticalAxisView
+from plat_optics.ui.views.rail_motor_view import RailMotorView
 from plat_optics.ui.views.records_view import RecordsView
 from plat_optics.ui.views.serial_server_view import SerialServerView
 from plat_optics.ui.views.settings_view import SettingsView
@@ -26,6 +27,7 @@ from plat_optics.ui.views.settings_view import SettingsView
 MENU_LABELS = [
     "首页",
     "串口设置",
+    "导轨控制",
     "光轴一致性测试",
     "激光模拟测距",
     "测试记录",
@@ -69,6 +71,7 @@ class MainWindow(QMainWindow):
         self.view_map = {
             "首页": DashboardView(self.container, self.operator),
             "串口设置": SerialServerView(self.container, self.append_log),
+            "导轨控制": RailMotorView(self.container, self.append_log),
             "光轴一致性测试": OpticalAxisView(self.container, self.operator, self.append_log),
             "激光模拟测距": LaserDistanceView(self.container, self.append_log),
             "测试记录": RecordsView(self.container, self.append_log),
@@ -82,6 +85,7 @@ class MainWindow(QMainWindow):
         if name == "devices":
             self.container.reload_serial_runtime()
             self.view_map["串口设置"].reload_serial_config()
+            self.view_map["导轨控制"].reload_serial_config()
             self.view_map["测试记录"].reload_serial_config()
         elif name == "app":
             self.container.reload_app_runtime()
@@ -97,6 +101,9 @@ class MainWindow(QMainWindow):
                 reload_positions = getattr(view, "reload_motion_positions_config", None)
                 if reload_positions is not None:
                     reload_positions()
+        elif name == "rail_motor":
+            self.container.config_service.reload()
+            self.view_map["导轨控制"].reload_rail_motor_config()
 
     def _apply_default_window_size(self) -> None:
         screen = QApplication.primaryScreen() if QApplication.instance() else None

@@ -314,6 +314,8 @@ class VirtualSerialServerManager:
             started = []
             try:
                 for key, endpoint in endpoints.items():
+                    if getattr(endpoint, "transport", "tcp") != "tcp":
+                        continue
                     profile = VirtualSerialProfile(
                         key,
                         endpoint.display_name,

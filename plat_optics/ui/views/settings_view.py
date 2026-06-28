@@ -18,6 +18,7 @@ class SettingsView(QWidget):
         self.kind.addItem("app.json", "app")
         self.kind.addItem("camera.json", "camera")
         self.kind.addItem("motion_positions.json", "motion_positions")
+        self.kind.addItem("rail_motor.json", "rail_motor")
         self.kind.currentTextChanged.connect(self.load_text)
         load = QPushButton("重新加载")
         save = QPushButton("保存")
@@ -55,8 +56,10 @@ class SettingsView(QWidget):
             self.container.config_service.save_app_text(self.editor.toPlainText())
         elif name == "camera":
             self.container.config_service.save_camera_text(self.editor.toPlainText())
-        else:
+        elif name == "motion_positions":
             self.container.config_service.save_motion_positions_text(self.editor.toPlainText())
+        else:
+            self.container.config_service.save_rail_motor_text(self.editor.toPlainText())
         self.container.config_service.reload()
         if self.config_saved_callback is not None:
             self.config_saved_callback(name)

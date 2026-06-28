@@ -1,6 +1,6 @@
 # PLAT Optics
 
-PLAT Optics 是面向光电测试现场的 Python 3.8 桌面软件。当前版本已从旧 Flask/Vue BS 架构重建为 PySide2 原生 C/S 桌面应用，主功能不再依赖浏览器、HTTP API、Socket.IO 或本地 COM 串口。
+PLAT Optics 是面向光电测试现场的 Python 3.8 桌面软件。当前版本已从旧 Flask/Vue BS 架构重建为 PySide2 原生 C/S 桌面应用，主功能不再依赖浏览器、HTTP API 或 Socket.IO；大部分设备走 TCP 透明串口服务器，导轨电机走本机 COM 串口。
 
 ## 架构
 
@@ -10,9 +10,9 @@ PLAT Optics 是面向光电测试现场的 Python 3.8 桌面软件。当前版�
 - `plat_optics/ui/`：PySide2 原生界面，布局忠于旧 HTML 的顶部标题栏、水平菜单、白色面板、表格、状态标签和日志区。
 - `plat_optics/domain/`：dataclass 模型、枚举、异常。
 - `plat_optics/services/`：JSON 配置、命令编码/校验、光轴一致性分析。
-- `plat_optics/hardware/`：ZLAN5143 TCP 透明传输串口服务器客户端，相机 SDK 防御式适配。
+- `plat_optics/hardware/`：ZLAN5143 TCP 透明传输串口服务器客户端、本机 COM 串口客户端、相机 SDK 防御式适配。
 - `plat_optics/storage/`：SQLite 初始化、记录仓储、Excel/PDF 导出。
-- `config/`：`app.json`、`devices.json`、`camera.json`。
+- `config/`：`app.json`、`devices.json`、`camera.json`、`motion_positions.json`、`rail_motor.json`。
 
 ## 运行环境
 
@@ -54,11 +54,17 @@ python main.py
 
 `config/devices.json`：
 
-- 每个设备对应一个 ZLAN5143 TCP 端口。
-- `host` 不能为空。
-- `port` 必须是 1 到 65535 的整数。
+- 每个设备通过 `transport` 区分通信方式，默认 `tcp`。
+- TCP 设备使用 `host` 和 `port`，端口必须是 1 到 65535 的整数。
+- 本机串口设备使用 `port_name`、`baudrate`、`bytesize`、`parity`、`stopbits` 和 `slave_id`；导轨电机默认 `COM3 / 38400 / 8N2 / slave_id=1`。
 - `connect_timeout_ms`、`response_timeout_ms`、`idle_timeout_ms` 必须为正整数。
-- 默认端口示例为 4001 到 4005，现场 IP 只写在 JSON 配置中，不写死在 Python 代码里。
+- 现场 IP、COM 口和串口参数只写在 JSON 配置中，不写死在 Python 代码里。
+
+`config/rail_motor.json`：
+
+- `continuous`：导轨连续运行默认速度、加速、减速和左右方向符号。
+- `jog`：微调默认步距、步距预设、微调速度、加速和减速。
+- `home`：回零模式、回零高速/低速、回零加速和减速。
 
 `config/camera.json`：
 
@@ -67,11 +73,13 @@ python main.py
 - MVS 相机配置支持曝光、帧率、增益、宽高、Offset、Gamma、黑电平、水平/垂直翻转、触发模式、自动曝光/自动增益，并可在光轴页面保存/加载 MVS feature 文件。
 - SDI 配置支持亮度、对比度、饱和度、色调，并在连接通道后应用到 vendor DLL。
 
-## 串口服务器
+## 串口通信
 
 已阅读用户提供的本地 `ZLAN5143.pdf`。本应用按 ZLAN5143 的 TCP Server 纯透明传输模式实现：软件作为 TCP Client 连接每个设备的 `host + port`，发送的 bytes 由串口服务器转发给串口设备，响应 bytes 从同一 TCP socket 返回。
 
 本轮不实现 RealCOM、UDP 搜索、Modbus 网关、注册包、心跳包或在软件内配置 ZLAN 参数。ZLAN5143 的串口参数和工作模式需要先用厂商工具配置为 TCP Server + NONE/透明传输。
+
+导轨电机不经过 ZLAN5143，使用 RS485 串口线经转接头转为 RS232 接入电脑 COM 口。导轨命令按驱动器 Modbus RTU 协议生成，默认站号 1，正常写单寄存器响应必须与请求帧一致。
 
 调试方式：
 
@@ -86,7 +94,7 @@ python scripts/smoke_test_serial_server.py --device light_source --hex "5a ad 01
 python scripts/virtual_serial_server.py --bind-host 127.0.0.1
 ```
 
-脚本会读取 `config/devices.json` 中的设备端口，默认监听 `127.0.0.1:4001` 到 `127.0.0.1:4005`。在界面或 `devices.json` 中将设备 host 临时设为 `127.0.0.1` 后，即可用“连接所有”和“发送指令”验证通讯链路。已内置光源 echo、黑体温度格式、延时模块 ACK、三轴电机无返回等模拟行为；未知指令默认 echo，可通过 `--unknown-mode fixed|none` 改成固定返回或无返回。
+脚本会读取 `config/devices.json` 中的 TCP 设备端口并跳过本机串口设备。在界面或 `devices.json` 中将 TCP 设备 host 临时设为 `127.0.0.1` 后，即可用“连接所有”和“发送指令”验证通讯链路。已内置光源 echo、黑体温度格式、延时模块 ACK、三轴电机无返回等模拟行为；未知指令默认 echo，可通过 `--unknown-mode fixed|none` 改成固定返回或无返回。
 
 软件内也集成了同一套虚拟串口服务器能力，入口在“串口设置”页的“虚拟串口服务器”面板。可直接启动/停止、查看收到的请求和实际回复，并为指定设备 + 请求 HEX 配置固定回复；响应 HEX 留空表示该请求不返回。
 
@@ -99,12 +107,14 @@ python scripts/virtual_serial_server.py --bind-host 127.0.0.1
 - 光源：指示激光功率、可见光功率、黑体温度。
 - 三轴电机：归零、位置、移动、旋转、1064nm 对中。
 - 延时模块：打开、关闭、延时增加 4ns、设置延时时间。
+- 导轨电机：新增独立“导轨控制”页，支持连续运行、相对位置微调、回零、急停和清报警。
 
 动态延时命令仍按旧算法编码：`delay_time_us` 取 1 到 200，换算为 20ns 步进并计算校验字节。三轴电机本轮作为普通 TCP 串口服务器设备接入，不专项解决“每次只能执行一个指令”的协议队列问题。
 
 ## 功能
 
-- 串口服务器设备查看、连接、断开、测试连接。
+- 串口设备查看、连接、断开、测试连接。
+- 导轨控制：连续左/右移动、停止、相对位置微调、回零、急停、清报警。
 - 设备命令动态参数表单、后台发送、请求/响应 HEX 展示。
 - 原始 ASCII/HEX 调试发送，仍走 `CommandService` 与 SQLite 日志。
 - 串口通信日志保存到 SQLite，自动限制最多 1000 条。

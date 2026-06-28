@@ -13,14 +13,30 @@ Validator = Callable[[bytes, bytes], Tuple[bool, str, Optional[Dict[str, Any]]]]
 class SerialEndpoint:
     device_key: str
     display_name: str
-    host: str
-    port: int
+    transport: str = "tcp"
+    host: str = ""
+    port: int = 0
+    port_name: str = ""
+    baudrate: int = 38400
+    bytesize: int = 8
+    parity: str = "N"
+    stopbits: float = 2
+    slave_id: int = 1
     connect_timeout_ms: int = 1000
     response_timeout_ms: int = 2000
     idle_timeout_ms: int = 100
 
     @property
     def endpoint_label(self) -> str:
+        if self.transport == "serial":
+            stopbits = int(self.stopbits) if float(self.stopbits).is_integer() else self.stopbits
+            return "{} @{} {}{}{}".format(
+                self.port_name,
+                self.baudrate,
+                self.bytesize,
+                self.parity,
+                stopbits,
+            )
         return "{}:{}".format(self.host, self.port)
 
 

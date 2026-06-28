@@ -17,6 +17,7 @@ class ConfigService:
         self._devices_config: Dict[str, Any] = {}
         self._camera_config: Dict[str, Any] = {}
         self._motion_positions_config: Dict[str, Any] = {}
+        self._rail_motor_config: Dict[str, Any] = {}
 
     @property
     def app_config_path(self) -> Path:
@@ -34,6 +35,10 @@ class ConfigService:
     def motion_positions_config_path(self) -> Path:
         return self.config_dir / "motion_positions.json"
 
+    @property
+    def rail_motor_config_path(self) -> Path:
+        return self.config_dir / "rail_motor.json"
+
     def reload(self) -> None:
         if self._seed_missing_configs:
             self._ensure_default_config_files()
@@ -41,10 +46,12 @@ class ConfigService:
         self._devices_config = self._load_json(self.devices_config_path)
         self._camera_config = self._load_json(self.camera_config_path)
         self._motion_positions_config = self._load_json(self.motion_positions_config_path)
+        self._rail_motor_config = self._load_json(self.rail_motor_config_path)
         self._validate_app(self._app_config)
         self._validate_devices(self._devices_config)
         self._validate_camera(self._camera_config)
         self._validate_motion_positions(self._motion_positions_config)
+        self._validate_rail_motor(self._rail_motor_config)
 
     def app_config(self) -> Dict[str, Any]:
         if not self._app_config:
@@ -66,15 +73,28 @@ class ConfigService:
             self.reload()
         return json.loads(json.dumps(self._motion_positions_config))
 
+    def rail_motor_config(self) -> Dict[str, Any]:
+        if not self._rail_motor_config:
+            self.reload()
+        return json.loads(json.dumps(self._rail_motor_config))
+
     def serial_endpoints(self) -> Dict[str, SerialEndpoint]:
         data = self.devices_config()["serial_devices"]
         endpoints = {}
         for key, item in data.items():
+            transport = item.get("transport", "tcp")
             endpoints[key] = SerialEndpoint(
                 device_key=key,
                 display_name=item["display_name"],
-                host=item["host"],
-                port=int(item["port"]),
+                transport=transport,
+                host=item.get("host", ""),
+                port=int(item.get("port", 0) or 0),
+                port_name=item.get("port_name", ""),
+                baudrate=int(item.get("baudrate", 38400)),
+                bytesize=int(item.get("bytesize", 8)),
+                parity=str(item.get("parity", "N")).upper(),
+                stopbits=float(item.get("stopbits", 2)),
+                slave_id=int(item.get("slave_id", 1)),
                 connect_timeout_ms=int(item["connect_timeout_ms"]),
                 response_timeout_ms=int(item["response_timeout_ms"]),
                 idle_timeout_ms=int(item["idle_timeout_ms"]),
@@ -126,12 +146,22 @@ class ConfigService:
         )
         self._motion_positions_config = data
 
+    def save_rail_motor_text(self, text: str) -> None:
+        data = json.loads(text)
+        self._validate_rail_motor(data)
+        self.rail_motor_config_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        self._rail_motor_config = data
+
     def read_config_text(self, name: str) -> str:
         path_map = {
             "app": self.app_config_path,
             "devices": self.devices_config_path,
             "camera": self.camera_config_path,
             "motion_positions": self.motion_positions_config_path,
+            "rail_motor": self.rail_motor_config_path,
         }
         return path_map[name].read_text(encoding="utf-8")
 
@@ -145,6 +175,8 @@ class ConfigService:
             self._validate_camera(data)
         elif name == "motion_positions":
             self._validate_motion_positions(data)
+        elif name == "rail_motor":
+            self._validate_rail_motor(data)
         else:
             raise ConfigError("未知配置类型: {}".format(name))
 
@@ -158,7 +190,7 @@ class ConfigService:
         if not source_dir.exists():
             return
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("app.json", "devices.json", "camera.json", "motion_positions.json"):
+        for name in ("app.json", "devices.json", "camera.json", "motion_positions.json", "rail_motor.json"):
             source = source_dir / name
             target = self.config_dir / name
             if source.exists() and not target.exists():
@@ -231,13 +263,80 @@ class ConfigService:
                 raise ConfigError("{} 必须是设备配置对象".format(key))
             if not item.get("display_name"):
                 raise ConfigError("{} 缺少 display_name".format(key))
-            if not item.get("host"):
-                raise ConfigError("{} host 不能为空".format(key))
-            port = item.get("port")
-            if not isinstance(port, int) or not (1 <= port <= 65535):
-                raise ConfigError("{} port 必须是1到65535之间的整数".format(key))
+            transport = item.get("transport", "tcp")
+            if transport not in ("tcp", "serial"):
+                raise ConfigError("{} transport 必须是 tcp 或 serial".format(key))
+            if transport == "tcp":
+                if not item.get("host"):
+                    raise ConfigError("{} host 不能为空".format(key))
+                port = item.get("port")
+                if not isinstance(port, int) or not (1 <= port <= 65535):
+                    raise ConfigError("{} port 必须是1到65535之间的整数".format(key))
+            else:
+                if not item.get("port_name"):
+                    raise ConfigError("{} port_name 不能为空".format(key))
+                baudrate = item.get("baudrate")
+                if not isinstance(baudrate, int) or baudrate <= 0:
+                    raise ConfigError("{} baudrate 必须为正整数".format(key))
+                bytesize = item.get("bytesize")
+                if bytesize not in (5, 6, 7, 8):
+                    raise ConfigError("{} bytesize 必须为 5、6、7 或 8".format(key))
+                parity = str(item.get("parity", "")).upper()
+                if parity not in ("N", "E", "O", "M", "S"):
+                    raise ConfigError("{} parity 必须为 N、E、O、M 或 S".format(key))
+                stopbits = item.get("stopbits")
+                if stopbits not in (1, 1.5, 2):
+                    raise ConfigError("{} stopbits 必须为 1、1.5 或 2".format(key))
+                slave_id = item.get("slave_id")
+                if not isinstance(slave_id, int) or not (1 <= slave_id <= 127):
+                    raise ConfigError("{} slave_id 必须是1到127之间的整数".format(key))
             for field in ("connect_timeout_ms", "response_timeout_ms", "idle_timeout_ms"):
                 value = item.get(field)
                 if not isinstance(value, int) or value <= 0:
                     raise ConfigError("{} {} 必须为正整数".format(key, field))
+
+    def _validate_rail_motor(self, data: Mapping[str, Any]) -> None:
+        for section in ("continuous", "jog", "home"):
+            if section not in data or not isinstance(data[section], dict):
+                raise ConfigError("rail_motor.json 缺少对象: {}".format(section))
+
+        continuous = data["continuous"]
+        for field in ("default_speed_rpm", "default_accel_ms_per_1000rpm", "default_decel_ms_per_1000rpm"):
+            self._require_positive_int(continuous, field, "continuous")
+        for field in ("left_direction", "right_direction"):
+            value = continuous.get(field)
+            if value not in (-1, 1):
+                raise ConfigError("rail_motor.json continuous.{} 必须为 -1 或 1".format(field))
+        if continuous.get("left_direction") == continuous.get("right_direction"):
+            raise ConfigError("rail_motor.json 左右方向不能相同")
+
+        jog = data["jog"]
+        for field in ("default_step_pulses", "speed_rpm", "accel_ms_per_1000rpm", "decel_ms_per_1000rpm"):
+            self._require_positive_int(jog, field, "jog")
+        presets = jog.get("preset_steps_pulses")
+        if not isinstance(presets, list) or not presets:
+            raise ConfigError("rail_motor.json jog.preset_steps_pulses 必须是非空数组")
+        for index, value in enumerate(presets):
+            if not isinstance(value, int) or value <= 0:
+                raise ConfigError("rail_motor.json jog.preset_steps_pulses[{}] 必须为正整数".format(index))
+
+        home = data["home"]
+        for field in (
+            "mode",
+            "high_speed_rpm",
+            "low_speed_rpm",
+            "accel_ms_per_1000rpm",
+            "decel_ms_per_1000rpm",
+        ):
+            if field == "mode":
+                value = home.get(field)
+                if not isinstance(value, int) or value < 0:
+                    raise ConfigError("rail_motor.json home.mode 必须为非负整数")
+            else:
+                self._require_positive_int(home, field, "home")
+
+    def _require_positive_int(self, data: Mapping[str, Any], field: str, prefix: str) -> None:
+        value = data.get(field)
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ConfigError("rail_motor.json {}.{} 必须为正整数".format(prefix, field))
 

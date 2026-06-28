@@ -1,0 +1,27 @@
+{
+  "continuous": {
+    "default_speed_rpm": 500,
+    "default_accel_ms_per_1000rpm": 50,
+    "default_decel_ms_per_1000rpm": 50,
+    "left_direction": -1,
+    "right_direction": 1
+  },
+  "jog": {
+    "default_step_pulses": 100,
+    "preset_steps_pulses": [
+      100,
+      1000,
+      10000
+    ],
+    "speed_rpm": 500,
+    "accel_ms_per_1000rpm": 50,
+    "decel_ms_per_1000rpm": 50
+  },
+  "home": {
+    "mode": 0,
+    "high_speed_rpm": 100,
+    "low_speed_rpm": 30,
+    "accel_ms_per_1000rpm": 100,
+    "decel_ms_per_1000rpm": 100
+  }
+}

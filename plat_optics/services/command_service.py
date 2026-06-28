@@ -245,6 +245,7 @@ COMMAND_REGISTRY = {
         "set_vertical_axis_backword_move": _spec("three_axis_motor", "set_vertical_axis_backword_move", "垂直轴反向移动", CommandEncoding.ASCII, params=[_param("distance", "距离")], encoder=_motor_text_encoder("distance", "/1aM2E{distance}R\r")),
         "set_rotation_axis_forword_rotate": _spec("three_axis_motor", "set_rotation_axis_forword_rotate", "旋转轴正向旋转", CommandEncoding.ASCII, params=[_param("angle", "角度")], encoder=_motor_text_encoder("angle", "/1aM3C{angle}R\r")),
         "set_rotation_axis_backword_rotate": _spec("three_axis_motor", "set_rotation_axis_backword_rotate", "旋转轴反向旋转", CommandEncoding.ASCII, params=[_param("angle", "角度")], encoder=_motor_text_encoder("angle", "/1aM3E{angle}R\r")),
+        "read_absolute_positions": _spec("three_axis_motor", "read_absolute_positions", "读取三轴绝对位置", CommandEncoding.DYNAMIC),
         "centering_1064nm_laser": _spec(
             "three_axis_motor",
             "centering_1064nm_laser",
@@ -376,6 +377,8 @@ class CommandService:
             client = self.serial_manager.client("three_axis_motor")
             if spec.key == "centering_1064nm_laser":
                 request, responses, parsed = self._execute_motor_centering_1064(client, params or {})
+            elif spec.key == "read_absolute_positions":
+                request, responses, parsed = self._execute_motor_read_absolute_positions(client)
             else:
                 request = self.build_request(spec, params)
                 ack = client.send(request, wait_response=True)
@@ -446,6 +449,18 @@ class CommandService:
         self._verify_motor_positions(expected_positions, positions)
         return b"\n".join(request_parts), responses, parsed
 
+    def _execute_motor_read_absolute_positions(self, client):
+        requests, responses, positions = self._read_motor_absolute_positions(client, [1, 2, 3])
+        parsed = {
+            "positions": positions,
+            "axis_labels": {
+                1: "水平绝对位置",
+                2: "竖直绝对位置",
+                3: "旋转绝对位置",
+            },
+        }
+        return b"\n".join(requests), responses, parsed
+
     def _wait_motor_idle(self, client, axes: List[int]) -> Tuple[List[bytes], List[Dict[str, Any]]]:
         deadline = time.monotonic() + MOTOR_RESPONSE_TIMEOUT_SECONDS
         responses = []
@@ -465,20 +480,29 @@ class CommandService:
         raise CommandError("三轴电机执行超时，30秒内未返回空闲状态")
 
     def _read_motor_positions(self, client, axes: List[int]) -> Tuple[List[bytes], Dict[int, int]]:
+        _requests, responses, positions = self._read_motor_absolute_positions(client, axes)
+        return responses, positions
+
+    def _read_motor_absolute_positions(self, client, axes: List[int]) -> Tuple[List[bytes], List[bytes], Dict[int, int]]:
+        requests = []
         responses = []
         positions = {}
         for axis in axes:
-            select_response = client.send(_motor_axis_position_request(axis), wait_response=True)
+            select_request = _motor_axis_position_request(axis)
+            requests.append(select_request)
+            select_response = client.send(select_request, wait_response=True)
             responses.append(select_response)
             _motor_ensure_ok(select_response, "选择三轴电机轴{}".format(axis))
-            position_response = client.send(b"/1?0\r", wait_response=True)
+            position_request = b"/1?0\r"
+            requests.append(position_request)
+            position_response = client.send(position_request, wait_response=True)
             responses.append(position_response)
             parsed = _motor_ensure_ok(position_response, "读取三轴电机轴{}位置".format(axis))
             position = parsed.get("data_int")
             if position is None:
                 raise CommandError("读取三轴电机轴{}位置失败: {}".format(axis, position_response.hex(" ")))
             positions[axis] = position
-        return responses, positions
+        return requests, responses, positions
 
     @staticmethod
     def _verify_motor_positions(expected: Dict[int, int], positions: Dict[int, int]) -> None:

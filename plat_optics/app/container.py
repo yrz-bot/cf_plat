@@ -9,6 +9,7 @@ from plat_optics.services.command_service import CommandService
 from plat_optics.services.config_service import ConfigService
 from plat_optics.services.laser_distance_service import LaserDistanceService
 from plat_optics.services.optical_axis_service import OpticalAxisService
+from plat_optics.services.rail_motor_service import RailMotorService
 from plat_optics.storage.database import Database
 from plat_optics.storage.repositories import OpticalAxisRepository, SerialLogRepository
 from plat_optics.utils.logging import configure_logging
@@ -19,6 +20,7 @@ class AppContainer:
     config_service: ConfigService
     serial_manager: SerialServerManager
     command_service: CommandService
+    rail_motor_service: RailMotorService
     laser_distance_service: LaserDistanceService
     optical_axis_service: OpticalAxisService
     virtual_camera: VirtualCameraAdapter
@@ -37,6 +39,11 @@ class AppContainer:
             pass
         self.serial_manager = SerialServerManager(endpoints)
         self.command_service = CommandService(self.serial_manager, endpoints)
+        self.rail_motor_service = RailMotorService(
+            self.serial_manager,
+            endpoints,
+            self.config_service.rail_motor_config,
+        )
         self.serial_logs.endpoints = endpoints
         self.serial_logs.limit = int(self.config_service.app_config().get("serial_log_limit", 1000))
         self.laser_distance_service = LaserDistanceService(
@@ -61,6 +68,11 @@ class AppContainer:
             self.command_service,
             self.serial_logs,
             self.config_service.motion_positions_config,
+        )
+        self.rail_motor_service = RailMotorService(
+            self.serial_manager,
+            endpoints,
+            self.config_service.rail_motor_config,
         )
 
     def reload_camera_runtime(self) -> None:
@@ -91,6 +103,11 @@ def build_container() -> AppContainer:
     database.initialize()
     serial_manager = SerialServerManager(endpoints)
     command_service = CommandService(serial_manager, endpoints)
+    rail_motor_service = RailMotorService(
+        serial_manager,
+        endpoints,
+        config_service.rail_motor_config,
+    )
     serial_logs = SerialLogRepository(
         database,
         endpoints,
@@ -106,6 +123,7 @@ def build_container() -> AppContainer:
         config_service=config_service,
         serial_manager=serial_manager,
         command_service=command_service,
+        rail_motor_service=rail_motor_service,
         laser_distance_service=laser_distance_service,
         optical_axis_service=OpticalAxisService(),
         virtual_camera=VirtualCameraAdapter(),

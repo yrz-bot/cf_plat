@@ -29,6 +29,7 @@ from PySide2.QtWidgets import (
     QSlider,
     QSpinBox,
     QSplitter,
+    QStyle,
     QDoubleSpinBox,
     QTextEdit,
     QVBoxLayout,
@@ -756,6 +757,21 @@ class OpticalAxisView(QWidget):
 
     def _add_stage_coarse(self) -> None:
         frame, body = self._stage_frame("粗调对准", "对应步骤：粗调对准")
+
+        laser_position_row = QHBoxLayout()
+        laser_position_row.setSpacing(8)
+        laser_position_row.addStretch()
+        btn_h = QPushButton("指示激光水平到位")
+        btn_h.setObjectName("primary")
+        btn_h.clicked.connect(self.set_laser_horizontal)
+        btn_r = QPushButton("指示激光旋转到位")
+        btn_r.setObjectName("primary")
+        btn_r.clicked.connect(self.set_laser_rotation)
+        laser_position_row.addWidget(btn_h)
+        laser_position_row.addWidget(btn_r)
+        laser_position_row.addStretch()
+        body.addLayout(laser_position_row)
+
         row = QHBoxLayout()
         row.addWidget(QLabel("指示激光器控制："))
         self.laser_button = QPushButton("已关闭")
@@ -764,14 +780,6 @@ class OpticalAxisView(QWidget):
         self.laser_slider, self.laser_spin = self._slider_pair(0, 100, 15, self.update_laser_power, defer_callback=True)
         row.addWidget(self.laser_slider, 1)
         row.addWidget(self.laser_spin)
-        btn_h = QPushButton("水平到位")
-        btn_h.setObjectName("primary")
-        btn_h.clicked.connect(self.set_laser_horizontal)
-        btn_r = QPushButton("旋转到位")
-        btn_r.setObjectName("primary")
-        btn_r.clicked.connect(self.set_laser_rotation)
-        row.addWidget(btn_h)
-        row.addWidget(btn_r)
         body.addLayout(row)
         high_power_row = QHBoxLayout()
         high_power_row.addStretch()
@@ -783,11 +791,15 @@ class OpticalAxisView(QWidget):
         high_power_v.clicked.connect(self.set_high_power_laser_vertical)
         high_power_row.addWidget(high_power_h)
         high_power_row.addWidget(high_power_v)
+        high_power_row.addStretch()
         body.addLayout(high_power_row)
         self.side_layout.addWidget(frame)
 
     def _add_stage_axis(self) -> None:
-        frame, body = self._stage_frame("基准/测试光轴", "对应步骤：基准光轴、测试光轴")
+        target_h = QPushButton("靶标水平到位")
+        target_h.setObjectName("primary")
+        target_h.clicked.connect(self.set_target_horizontal)
+        frame, body = self._stage_frame("基准/测试光轴", "对应步骤：基准光轴、测试光轴", desc_actions=[target_h])
         row1 = QHBoxLayout()
         row1.addWidget(QLabel("可见光源控制："))
         self.visible_button = QPushButton("已关闭")
@@ -796,14 +808,6 @@ class OpticalAxisView(QWidget):
         self.visible_slider, self.visible_spin = self._slider_pair(0, 100, 15, self.update_visible_light_power, defer_callback=True)
         row1.addWidget(self.visible_slider, 1)
         row1.addWidget(self.visible_spin)
-        target_h = QPushButton("靶标水平到位")
-        target_h.setObjectName("primary")
-        target_h.clicked.connect(self.set_target_horizontal)
-        target_zero = QPushButton("靶标水平归零")
-        target_zero.setObjectName("primary")
-        target_zero.clicked.connect(self.set_target_horizontal_zero)
-        row1.addWidget(target_h)
-        row1.addWidget(target_zero)
         body.addLayout(row1)
 
         row2 = QHBoxLayout()
@@ -814,13 +818,6 @@ class OpticalAxisView(QWidget):
         self.blackbody_slider, self.blackbody_spin = self._slider_pair(0, 100, 15, self.update_blackbody_temperature, defer_callback=True)
         row2.addWidget(self.blackbody_slider, 1)
         row2.addWidget(self.blackbody_spin)
-        rotation_btn = QPushButton("靶标旋转到位")
-        rotation_btn.setEnabled(False)
-        rotation_zero = QPushButton("靶标旋转归零")
-        rotation_zero.setObjectName("primary")
-        rotation_zero.clicked.connect(self.set_target_rotation_zero)
-        row2.addWidget(rotation_btn)
-        row2.addWidget(rotation_zero)
         body.addLayout(row2)
 
         self.target_buttons_layout = QHBoxLayout()
@@ -867,6 +864,29 @@ class OpticalAxisView(QWidget):
         rotation_zero_btn.clicked.connect(self.set_target_rotation_zero)
         fine_grid.addWidget(rotation_zero_btn, 1, 2)
         body.addLayout(fine_grid)
+
+        position_row = QHBoxLayout()
+        position_row.setSpacing(8)
+        position_row.addWidget(QLabel("三轴电机绝对位置："))
+        self.motor_horizontal_position_label = QLabel("水平绝对位置：--")
+        self.motor_vertical_position_label = QLabel("竖直绝对位置：--")
+        self.motor_rotation_position_label = QLabel("旋转绝对位置：--")
+        for label in (
+            self.motor_horizontal_position_label,
+            self.motor_vertical_position_label,
+            self.motor_rotation_position_label,
+        ):
+            label.setObjectName("tagInfo")
+            position_row.addWidget(label)
+        position_row.addStretch()
+        self.motor_position_refresh_button = QPushButton()
+        self.motor_position_refresh_button.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
+        self.motor_position_refresh_button.setToolTip("刷新三轴电机绝对位置")
+        self.motor_position_refresh_button.setObjectName("primary")
+        self.motor_position_refresh_button.setFixedWidth(30)
+        self.motor_position_refresh_button.clicked.connect(self.refresh_motor_absolute_positions)
+        position_row.addWidget(self.motor_position_refresh_button)
+        body.addLayout(position_row)
         self.side_layout.addWidget(frame)
 
     def _add_stage_result(self) -> None:
@@ -907,7 +927,7 @@ class OpticalAxisView(QWidget):
         panel.body_layout.addWidget(coord_note)
         return panel
 
-    def _stage_frame(self, title: str, desc: str, result: bool = False):
+    def _stage_frame(self, title: str, desc: str, result: bool = False, desc_actions=None):
         frame = QFrame()
         frame.setObjectName("stageItem")
         layout = QVBoxLayout(frame)
@@ -917,7 +937,18 @@ class OpticalAxisView(QWidget):
         desc_label = QLabel(desc)
         desc_label.setObjectName("secondary")
         layout.addWidget(title_label)
-        layout.addWidget(desc_label)
+        if desc_actions:
+            desc_row = QHBoxLayout()
+            desc_row.setContentsMargins(0, 0, 0, 0)
+            desc_row.setSpacing(8)
+            desc_row.addWidget(desc_label)
+            desc_row.addStretch()
+            for action in desc_actions:
+                desc_row.addWidget(action)
+            desc_row.addStretch()
+            layout.addLayout(desc_row)
+        else:
+            layout.addWidget(desc_label)
         self.stage_frames.append(frame)
         return frame, layout
 
@@ -1951,6 +1982,49 @@ class OpticalAxisView(QWidget):
             return
         command = "set_rotation_axis_forword_rotate" if val > 0 else "set_rotation_axis_backword_rotate"
         self._send_cmd("three_axis_motor", command, {"angle": abs(val)}, "旋转{}微调 {}".format("正向" if val > 0 else "反向", abs(val)))
+
+    def refresh_motor_absolute_positions(self) -> None:
+        sender = self.sender()
+        busy = ButtonBusyIndicator(sender, "刷新") if isinstance(sender, QPushButton) else None
+
+        def worker():
+            result = self.container.command_service.execute("three_axis_motor", "read_absolute_positions", {})
+            self.container.serial_logs.add(result)
+            return result
+
+        def done(result):
+            if busy:
+                busy.stop()
+            if result.success:
+                positions = (result.parsed or {}).get("positions", {})
+                self._set_motor_absolute_positions(positions)
+                self.log("已读取三轴电机绝对位置")
+            else:
+                self.log("读取三轴电机绝对位置失败：{}".format(result.message))
+                QMessageBox.warning(self, "三轴电机", result.message)
+
+        def failed(message):
+            if busy:
+                busy.stop()
+            self.log("读取三轴电机绝对位置通信失败：{}".format(message))
+            QMessageBox.warning(self, "三轴电机", message)
+
+        self.runner.run(worker, done, failed)
+
+    def _set_motor_absolute_positions(self, positions) -> None:
+        horizontal = self._axis_position_text(positions, 1)
+        vertical = self._axis_position_text(positions, 2)
+        rotation = self._axis_position_text(positions, 3)
+        self.motor_horizontal_position_label.setText("水平绝对位置：{}".format(horizontal))
+        self.motor_vertical_position_label.setText("竖直绝对位置：{}".format(vertical))
+        self.motor_rotation_position_label.setText("旋转绝对位置：{}".format(rotation))
+
+    @staticmethod
+    def _axis_position_text(positions, axis: int) -> str:
+        value = positions.get(axis)
+        if value is None:
+            value = positions.get(str(axis))
+        return "--" if value is None else str(value)
 
     def _send_cmd(self, device, command, params, success_message, on_success=None) -> None:
         sender = self.sender()

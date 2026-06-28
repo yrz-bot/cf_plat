@@ -33,10 +33,11 @@ class DashboardView(QWidget):
             image.setText("系统示意图未加载")
         text = QLabel(
             "使用流程：\n"
-            "1. 在串口设置中确认串口服务器 host/port 并连接设备。\n"
-            "2. 在光轴一致性测试中按旧版流程完成粗调、基准光轴、测试光轴和结果保存。\n"
-            "3. 在激光模拟测距、串口设置中发送对应设备指令。\n"
-            "4. 在测试记录中查询、删除和导出通信日志与光轴测试报告。"
+            "1. 在串口设置中确认 TCP 或 COM 参数并连接设备。\n"
+            "2. 在导轨控制中完成导轨连续运行、微调、回零和急停控制。\n"
+            "3. 在光轴一致性测试中按旧版流程完成粗调、基准光轴、测试光轴和结果保存。\n"
+            "4. 在激光模拟测距、串口设置中发送对应设备指令。\n"
+            "5. 在测试记录中查询、删除和导出通信日志与光轴测试报告。"
         )
         text.setWordWrap(True)
         text.setObjectName("secondary")
@@ -58,7 +59,7 @@ class DashboardView(QWidget):
             ("当前用户", self.operator),
             ("配置目录", str(cfg.config_dir)),
             ("数据库路径", str(cfg.database_path())),
-            ("串口服务器设备总数", str(len(endpoints))),
+            ("串口设备总数", str(len(endpoints))),
             ("已连接设备数", str(connected)),
             ("最近操作状态", "就绪"),
         ]

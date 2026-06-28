@@ -118,7 +118,13 @@ QPushButton#segmentButton:checked {
     color: #ffffff;
     border: 1px solid #2e6ff2;
 }
-QDoubleSpinBox[large="true"] {
+QPushButton#segmentButton[large="true"] {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 2px 10px;
+    font-size: 12px;
+}
+QSpinBox[large="true"], QDoubleSpinBox[large="true"] {
     min-height: 24px;
     max-height: 24px;
     padding: 2px 8px;
@@ -287,6 +293,33 @@ QLabel#stepDone {
 QLabel#warningText {
     color: #7a5a12;
     font-weight: 600;
+}
+QLabel#railFieldLabel, QLabel#railStripTitle {
+    color: #314864;
+    font-size: 12px;
+    font-weight: 700;
+    background: transparent;
+}
+QLabel#railNotice {
+    background: #fff9e8;
+    border: 1px solid #d8b96a;
+    border-radius: 5px;
+    color: #7a5a12;
+    padding: 5px 8px;
+    font-weight: 600;
+}
+QFrame#railDivider {
+    background: #d7dfeb;
+    max-width: 1px;
+    min-width: 1px;
+}
+QTextEdit#railResultText {
+    background: #ffffff;
+    border: 1px solid #d7dfeb;
+    border-radius: 5px;
+    padding: 6px;
+    color: #20324b;
+    font-family: "Consolas", "Microsoft YaHei UI", "Segoe UI", Arial;
 }
 QLabel#metricTitle {
     color: #48607f;

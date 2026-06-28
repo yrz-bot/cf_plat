@@ -32,14 +32,18 @@ def main() -> None:
     try:
         for key in selected_keys(devices, args.devices):
             item = devices[key]
+            if item.get("transport", "tcp") != "tcp":
+                print("- skip {}: virtual TCP server only supports tcp devices".format(key))
+                continue
             endpoint = SerialEndpoint(
-                key,
-                item.get("display_name", key),
-                args.bind_host,
-                int(item["port"]),
-                int(item.get("connect_timeout_ms", 1000)),
-                int(item.get("response_timeout_ms", 2000)),
-                int(item.get("idle_timeout_ms", 100)),
+                device_key=key,
+                display_name=item.get("display_name", key),
+                transport="tcp",
+                host=args.bind_host,
+                port=int(item["port"]),
+                connect_timeout_ms=int(item.get("connect_timeout_ms", 1000)),
+                response_timeout_ms=int(item.get("response_timeout_ms", 2000)),
+                idle_timeout_ms=int(item.get("idle_timeout_ms", 100)),
             )
             profile = VirtualSerialProfile(
                 endpoint.device_key,

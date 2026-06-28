@@ -31,21 +31,53 @@ class VirtualSerialBridge(QObject):
 class EndpointEditDialog(QDialog):
     def __init__(self, key: str, endpoint, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("编辑串口服务器配置")
+        self.setWindowTitle("编辑串口配置")
         self.key = key
+        self.transport = endpoint.transport
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.display_name = QLineEdit(endpoint.display_name)
-        self.host = QLineEdit(endpoint.host)
-        self.port = QSpinBox()
-        self.port.setRange(1, 65535)
-        self.port.setValue(endpoint.port)
         self.connect_timeout = self._timeout_box(endpoint.connect_timeout_ms)
         self.response_timeout = self._timeout_box(endpoint.response_timeout_ms)
         self.idle_timeout = self._timeout_box(endpoint.idle_timeout_ms)
         form.addRow("设备名称", self.display_name)
-        form.addRow("Host", self.host)
-        form.addRow("Port", self.port)
+        if endpoint.transport == "serial":
+            self.port_name = QComboBox()
+            for port_name in ("COM1", "COM2", "COM3", "COM4"):
+                self.port_name.addItem(port_name, port_name)
+            index = self.port_name.findData(endpoint.port_name.upper())
+            self.port_name.setCurrentIndex(max(0, index))
+            self.baudrate = QSpinBox()
+            self.baudrate.setRange(1200, 1000000)
+            self.baudrate.setValue(endpoint.baudrate)
+            self.bytesize = QComboBox()
+            for value in (5, 6, 7, 8):
+                self.bytesize.addItem(str(value), value)
+            self.bytesize.setCurrentIndex(max(0, self.bytesize.findData(endpoint.bytesize)))
+            self.parity = QComboBox()
+            for label, value in (("无校验", "N"), ("偶校验", "E"), ("奇校验", "O"), ("Mark", "M"), ("Space", "S")):
+                self.parity.addItem(label, value)
+            self.parity.setCurrentIndex(max(0, self.parity.findData(endpoint.parity)))
+            self.stopbits = QComboBox()
+            for label, value in (("1", 1), ("1.5", 1.5), ("2", 2)):
+                self.stopbits.addItem(label, value)
+            self.stopbits.setCurrentIndex(max(0, self.stopbits.findData(endpoint.stopbits)))
+            self.slave_id = QSpinBox()
+            self.slave_id.setRange(1, 127)
+            self.slave_id.setValue(endpoint.slave_id)
+            form.addRow("串口号", self.port_name)
+            form.addRow("波特率", self.baudrate)
+            form.addRow("数据位", self.bytesize)
+            form.addRow("校验位", self.parity)
+            form.addRow("停止位", self.stopbits)
+            form.addRow("站号", self.slave_id)
+        else:
+            self.host = QLineEdit(endpoint.host)
+            self.port = QSpinBox()
+            self.port.setRange(1, 65535)
+            self.port.setValue(endpoint.port)
+            form.addRow("Host", self.host)
+            form.addRow("Port", self.port)
         form.addRow("连接超时(ms)", self.connect_timeout)
         form.addRow("响应超时(ms)", self.response_timeout)
         form.addRow("空闲超时(ms)", self.idle_timeout)
@@ -63,14 +95,28 @@ class EndpointEditDialog(QDialog):
         return box
 
     def values(self):
-        return {
+        data = {
             "display_name": self.display_name.text().strip(),
-            "host": self.host.text().strip(),
-            "port": self.port.value(),
+            "transport": self.transport,
             "connect_timeout_ms": self.connect_timeout.value(),
             "response_timeout_ms": self.response_timeout.value(),
             "idle_timeout_ms": self.idle_timeout.value(),
         }
+        if self.transport == "serial":
+            data.update({
+                "port_name": self.port_name.currentData(),
+                "baudrate": self.baudrate.value(),
+                "bytesize": self.bytesize.currentData(),
+                "parity": self.parity.currentData(),
+                "stopbits": self.stopbits.currentData(),
+                "slave_id": self.slave_id.value(),
+            })
+        else:
+            data.update({
+                "host": self.host.text().strip(),
+                "port": self.port.value(),
+            })
+        return data
 
 
 class SerialServerView(QWidget):
@@ -117,7 +163,7 @@ class SerialServerView(QWidget):
         save_all.setObjectName("warning")
         connect_all.clicked.connect(self.connect_all)
         disconnect_all.clicked.connect(self.disconnect_all)
-        save_all.clicked.connect(lambda: self.log("devices.json 已保存，当前 TCP 配置已加载"))
+        save_all.clicked.connect(lambda: self.log("devices.json 已保存，当前串口配置已加载"))
         header.addStretch()
         header.addWidget(connect_all)
         header.addWidget(disconnect_all)
@@ -125,7 +171,7 @@ class SerialServerView(QWidget):
         panel.body_layout.addLayout(header)
 
         tags = QHBoxLayout()
-        tags.addWidget(QLabel("串口服务器连接概览："))
+        tags.addWidget(QLabel("串口连接概览："))
         for key, endpoint in self.container.config_service.serial_endpoints().items():
             tag = StatusTag(endpoint.display_name, "info")
             self.tags[key] = tag
@@ -315,6 +361,8 @@ class SerialServerView(QWidget):
         self.virtual_rule_device.clear()
         self.virtual_rule_device.addItem("全部设备", "*")
         for key, endpoint in self.container.config_service.serial_endpoints().items():
+            if endpoint.transport != "tcp":
+                continue
             self.virtual_rule_device.addItem("{} ({})".format(endpoint.display_name, key), key)
         index = self.virtual_rule_device.findData(current)
         self.virtual_rule_device.setCurrentIndex(max(0, index))
@@ -442,7 +490,7 @@ class SerialServerView(QWidget):
         title = QLabel(endpoint.display_name)
         title.setObjectName("deviceTitle")
         title.setMinimumWidth(120)
-        endpoint_label = QLabel("{}:{}".format(endpoint.host, endpoint.port))
+        endpoint_label = QLabel(endpoint.endpoint_label)
         endpoint_label.setObjectName("secondary")
         header.addWidget(title)
         header.addWidget(endpoint_label)
@@ -458,14 +506,28 @@ class SerialServerView(QWidget):
         layout.addLayout(header)
 
         meta = QHBoxLayout()
-        for text in [
-            "Host: {}".format(endpoint.host),
-            "Port: {}".format(endpoint.port),
+        if endpoint.transport == "serial":
+            stopbits = int(endpoint.stopbits) if float(endpoint.stopbits).is_integer() else endpoint.stopbits
+            items = [
+                "类型: 本机串口",
+                "串口: {}".format(endpoint.port_name),
+                "波特率: {}".format(endpoint.baudrate),
+                "格式: {}{}{}".format(endpoint.bytesize, endpoint.parity, stopbits),
+                "站号: {}".format(endpoint.slave_id),
+            ]
+        else:
+            items = [
+                "类型: TCP",
+                "Host: {}".format(endpoint.host),
+                "Port: {}".format(endpoint.port),
+            ]
+        items.extend([
             "连接超时(ms): {}".format(endpoint.connect_timeout_ms),
             "响应超时(ms): {}".format(endpoint.response_timeout_ms),
             "空闲超时(ms): {}".format(endpoint.idle_timeout_ms),
             "最近错误: {}".format(self.last_errors.get(key, "")),
-        ]:
+        ])
+        for text in items:
             label = QLabel(text)
             label.setObjectName("secondary")
             meta.addWidget(label)
@@ -765,7 +827,7 @@ class SerialServerView(QWidget):
         data["serial_devices"][key] = dialog.values()
         self.container.config_service.save_devices_text(json.dumps(data, ensure_ascii=False, indent=2))
         self._rebuild_serial_runtime()
-        self.log("{} TCP 配置已保存".format(key))
+        self.log("{} 串口配置已保存".format(key))
 
     def _rebuild_serial_runtime(self) -> None:
         self.container.reload_serial_runtime()
@@ -787,5 +849,5 @@ class SerialServerView(QWidget):
         self.refresh()
 
     def _failed(self, message: str) -> None:
-        self.log("串口服务器操作失败：{}".format(message))
+        self.log("串口操作失败：{}".format(message))
         self.refresh()

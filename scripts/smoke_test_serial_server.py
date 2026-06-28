@@ -12,6 +12,8 @@ def main():
     args = parser.parse_args()
     data = json.loads(Path(args.config).read_text(encoding="utf-8"))
     device = data["serial_devices"][args.device]
+    if device.get("transport", "tcp") != "tcp":
+        raise SystemExit("{} is a local serial device; this script only tests TCP serial servers".format(args.device))
     payload = bytes.fromhex(args.hex)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(device["connect_timeout_ms"] / 1000.0)
