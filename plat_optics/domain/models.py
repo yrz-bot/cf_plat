@@ -96,17 +96,17 @@ class OpticalAxisResult:
     base_height: int
     test_width: int
     test_height: int
-    base_centroid_x: float
-    base_centroid_y: float
-    test_centroid_x: float
-    test_centroid_y: float
-    delta_x_pixels: float
-    delta_y_pixels: float
-    distance_pixels: float
+    base_centroid_x: Optional[float]
+    base_centroid_y: Optional[float]
+    test_centroid_x: Optional[float]
+    test_centroid_y: Optional[float]
+    delta_x_pixels: Optional[float]
+    delta_y_pixels: Optional[float]
+    distance_pixels: Optional[float]
     focal_length_mm: float
     pixel_size_um: float
-    angle_x_mrad: float
-    angle_y_mrad: float
+    angle_x_mrad: Optional[float]
+    angle_y_mrad: Optional[float]
     threshold: int
     median_kernel_size: int
     base_roi_json: str
@@ -120,9 +120,9 @@ class OpticalAxisResult:
     test_camera_name: str = ""
     base_focal_length: float = 0.0
     base_pixel_size: float = 0.0
-    base_offset_x: float = 0.0
-    base_offset_y: float = 0.0
+    base_offset_x: Optional[float] = 0.0
+    base_offset_y: Optional[float] = 0.0
     test_focal_length: float = 0.0
     test_pixel_size: float = 0.0
-    test_offset_x: float = 0.0
-    test_offset_y: float = 0.0
+    test_offset_x: Optional[float] = 0.0
+    test_offset_y: Optional[float] = 0.0

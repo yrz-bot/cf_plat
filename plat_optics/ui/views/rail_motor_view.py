@@ -25,7 +25,9 @@ class RailMotorView(QWidget):
         self.container = container
         self.log = log_callback
         self.runner = ThreadRunner()
-        self.busy_indicator = None
+        self.busy_indicators = {}
+        self.normal_operation_active = False
+        self.interrupt_operations = 0
         self.step_buttons = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -170,53 +172,81 @@ class RailMotorView(QWidget):
         self._step_mode_changed(self.step_group.checkedId())
 
     def _step_mode_changed(self, _button_id: int) -> None:
-        self.custom_step.setEnabled(True)
+        self._update_normal_controls()
 
     def run_continuous(self, direction: str, button) -> None:
         if not self._ensure_connected():
             return
         speed = self.speed_box.value()
-        self._run_command(button, lambda: self.container.rail_motor_service.run_continuous(direction, speed))
+        self._run_normal_command(
+            button,
+            lambda token: self.container.rail_motor_service.run_continuous(direction, speed, token),
+        )
 
     def stop(self, button) -> None:
         if not self._ensure_connected():
             return
-        self._run_command(button, self.container.rail_motor_service.stop)
+        stop_request = self.container.rail_motor_service.request_stop()
+        self._run_interrupt_command(button, lambda: self.container.rail_motor_service.stop(stop_request))
 
     def move_step(self, direction: str, button) -> None:
         if not self._ensure_connected():
             return
-        self._run_command(button, lambda: self.container.rail_motor_service.move_relative(direction, self._selected_step()))
+        step = self._selected_step()
+        self._run_normal_command(
+            button,
+            lambda token: self.container.rail_motor_service.move_relative(direction, step, token),
+        )
 
     def home(self, button) -> None:
         if not self._ensure_connected():
             return
-        self._run_command(button, self.container.rail_motor_service.home)
+        self._run_normal_command(button, lambda token: self.container.rail_motor_service.home(token))
 
     def emergency_stop(self, button) -> None:
         if not self._ensure_connected():
             return
-        self._run_command(button, self.container.rail_motor_service.emergency_stop)
+        stop_request = self.container.rail_motor_service.request_stop()
+        self._run_interrupt_command(button, lambda: self.container.rail_motor_service.emergency_stop(stop_request))
 
     def clear_alarm(self, button) -> None:
         if not self._ensure_connected():
             return
-        self._run_command(button, self.container.rail_motor_service.clear_alarm)
+        self._run_normal_command(button, lambda token: self.container.rail_motor_service.clear_alarm(token))
 
-    def _run_command(self, button, fn) -> None:
+    def _run_normal_command(self, button, fn) -> None:
+        if self.normal_operation_active:
+            return
+        operation_token = self.container.rail_motor_service.reserve_operation()
+        self.normal_operation_active = True
+        self._update_normal_controls()
         self._start_busy(button)
-        self.runner.run(fn, self._command_done, self._command_failed)
+        self.runner.run(
+            lambda: fn(operation_token),
+            lambda result: self._command_done(button, "normal", result),
+            lambda message: self._command_failed(button, "normal", message),
+        )
 
-    def _command_done(self, result) -> None:
-        self._stop_busy()
+    def _run_interrupt_command(self, button, fn) -> None:
+        self.interrupt_operations += 1
+        self._update_normal_controls()
+        self._start_busy(button)
+        self.runner.run(
+            fn,
+            lambda result: self._command_done(button, "interrupt", result),
+            lambda message: self._command_failed(button, "interrupt", message),
+        )
+
+    def _command_done(self, button, operation_type: str, result) -> None:
+        self._finish_operation(button, operation_type)
         self.container.serial_logs.add(result)
         self._append_result(result)
         self.log("{} / {}：{}".format(result.device_name, result.command_label, result.message))
         if not result.success:
             QMessageBox.warning(self, "导轨电机", result.message)
 
-    def _command_failed(self, message: str) -> None:
-        self._stop_busy()
+    def _command_failed(self, button, operation_type: str, message: str) -> None:
+        self._finish_operation(button, operation_type)
         self.result_text.append("执行失败: {}".format(message))
         self.log("导轨电机操作失败：{}".format(message))
         QMessageBox.warning(self, "导轨电机", message)
@@ -251,13 +281,38 @@ class RailMotorView(QWidget):
             return False
 
     def _start_busy(self, button) -> None:
-        self._stop_busy()
-        self.busy_indicator = ButtonBusyIndicator(button)
+        key = id(button)
+        if key not in self.busy_indicators:
+            self.busy_indicators[key] = ButtonBusyIndicator(button)
 
-    def _stop_busy(self) -> None:
-        if self.busy_indicator is not None:
-            self.busy_indicator.stop()
-            self.busy_indicator = None
+    def _stop_busy(self, button) -> None:
+        indicator = self.busy_indicators.pop(id(button), None)
+        if indicator is not None:
+            indicator.stop()
+
+    def _finish_operation(self, button, operation_type: str) -> None:
+        self._stop_busy(button)
+        if operation_type == "normal":
+            self.normal_operation_active = False
+        else:
+            self.interrupt_operations = max(0, self.interrupt_operations - 1)
+        self._update_normal_controls()
+
+    def _update_normal_controls(self) -> None:
+        enabled = not self.normal_operation_active and self.interrupt_operations == 0
+        controls = [
+            self.speed_box,
+            self.left_run_button,
+            self.right_run_button,
+            self.custom_step_button,
+            self.custom_step,
+            self.left_step_button,
+            self.right_step_button,
+            self.home_button,
+            self.clear_alarm_button,
+        ] + list(self.step_buttons)
+        for control in controls:
+            control.setEnabled(enabled)
 
     @staticmethod
     def _result_frames(result, key: str, data: bytes) -> str:

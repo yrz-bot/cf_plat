@@ -67,7 +67,7 @@ class LaserDistanceView(QWidget):
         labels = [
             ("speed", "光速 (c):"),
             ("equivalent", "等效往返时间 (理论):"),
-            ("rounded", "目标总延时 (四舍五入):"),
+            ("rounded", "指令总延时 (已补偿44ns):"),
             ("base", "指令: set_delay_time:"),
             ("add4ns", "指令: delay_time_add_4ns:"),
             ("applied", "预计应用的总延时:"),
@@ -139,11 +139,11 @@ class LaserDistanceView(QWidget):
         if self.is_simulating:
             self._run_busy(lambda: self.container.laser_distance_service.close_module(self.bridge.message.emit), self._stopped)
         else:
-            if self.plan is None:
-                self.calculate_delay()
+            self.calculate_delay()
             if self.plan is None:
                 return
-            self._run_busy(lambda: self.container.laser_distance_service.start_simulation(self.plan, self.bridge.message.emit), self._started)
+            plan = self.plan
+            self._run_busy(lambda: self.container.laser_distance_service.start_simulation(plan, self.bridge.message.emit), self._started)
 
     def execute_temp_test(self) -> None:
         self._run_busy(lambda: self.container.laser_distance_service.temporary_test(self.bridge.message.emit), lambda _result: self.add_log("临时测试序列执行完毕！", success=True))
@@ -159,26 +159,33 @@ class LaserDistanceView(QWidget):
         callback(result)
 
     def _started(self, _result) -> None:
-        self.is_simulating = True
-        self.toggle_button.setText("停止模拟 (关闭模块)")
-        self.toggle_button.setObjectName("danger")
-        self.toggle_button.style().unpolish(self.toggle_button)
-        self.toggle_button.style().polish(self.toggle_button)
+        self._set_simulation_state(True)
         self.add_log("回波模拟已启动", success=True)
 
     def _stopped(self, _result) -> None:
-        self.is_simulating = False
-        self.toggle_button.setText("开始模拟")
-        self.toggle_button.setObjectName("success")
-        self.toggle_button.style().unpolish(self.toggle_button)
-        self.toggle_button.style().polish(self.toggle_button)
+        self._set_simulation_state(False)
         self.add_log("延时模块已关闭", success=True)
 
     def _failed(self, message: str) -> None:
         self.toggle_button.setEnabled(True)
         self.temp_button.setEnabled(True)
+        module_may_be_open = bool(getattr(self.container.laser_distance_service, "module_may_be_open", False))
+        self._set_simulation_state(module_may_be_open, unknown=module_may_be_open)
         self.add_log(message, error=True)
+        if module_may_be_open:
+            self.add_log("延时模块状态未知，请点击停止模拟重试关闭。", error=True)
         self.log("激光模拟测距失败：{}".format(message))
+
+    def _set_simulation_state(self, is_simulating: bool, unknown: bool = False) -> None:
+        self.is_simulating = bool(is_simulating)
+        if self.is_simulating:
+            self.toggle_button.setText("停止模拟 (状态未知)" if unknown else "停止模拟 (关闭模块)")
+            self.toggle_button.setObjectName("danger")
+        else:
+            self.toggle_button.setText("开始模拟")
+            self.toggle_button.setObjectName("success")
+        self.toggle_button.style().unpolish(self.toggle_button)
+        self.toggle_button.style().polish(self.toggle_button)
 
     def add_log(self, message: str, success: bool = False, error: bool = False) -> None:
         color = "#f5222d" if error else "#52c41a" if success else "#1f1f1f"

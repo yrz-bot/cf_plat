@@ -25,6 +25,7 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from plat_optics.domain.optical_results import optical_difference_from_row
 from plat_optics.ui.widgets.common import Panel
 
 
@@ -48,14 +49,23 @@ class OpticalDetailDialog(QDialog):
 
     def _section(self, grid, col, title, row, prefix):
         box = Panel(title)
+        centroid_x = row.get("{}_centroid_x".format(prefix))
+        centroid_y = row.get("{}_centroid_y".format(prefix))
+        centroid_valid = centroid_x is not None and centroid_y is not None
         fields = [
             ("相机", row.get("{}_camera_name".format(prefix)) or row.get("camera_name") or "-"),
             ("图像尺寸", "{} x {}".format(row.get("{}_width".format(prefix)) or "-", row.get("{}_height".format(prefix)) or "-")),
-            ("质心坐标", "({}, {})".format(self._fmt(row.get("{}_centroid_x".format(prefix)), 2), self._fmt(row.get("{}_centroid_y".format(prefix)), 2))),
+            ("质心坐标", "({}, {})".format(self._fmt(centroid_x, 2), self._fmt(centroid_y, 2))),
         ]
         fields.append(("焦距", "{} mm".format(self._fmt(row.get("{}_focal_length".format(prefix)), 2))))
         fields.append(("像元大小", "{} um".format(self._fmt(row.get("{}_pixel_size".format(prefix)), 2))))
-        fields.append(("偏移", "X: {}°, Y: {}°".format(self._fmt(row.get("{}_offset_x".format(prefix)), 4), self._fmt(row.get("{}_offset_y".format(prefix)), 4))))
+        fields.append((
+            "偏移",
+            "X: {}°, Y: {}°".format(
+                self._fmt(row.get("{}_offset_x".format(prefix)), 4),
+                self._fmt(row.get("{}_offset_y".format(prefix)), 4),
+            ) if centroid_valid else "无效（质心缺失）",
+        ))
         for key, value in fields:
             line = QHBoxLayout()
             label = QLabel("{}:".format(key))
@@ -322,7 +332,7 @@ class RecordsView(QWidget):
         self.optical_rows = rows
         self.optical_table.setRowCount(len(rows))
         for r, row in enumerate(rows):
-            test_offset = "X: {:.4f}°, Y: {:.4f}°".format(row.get("test_offset_x") or 0, row.get("test_offset_y") or 0) if row.get("test_image_path") else "未完成"
+            test_offset = self._stage_optical_offset(row, "test") if row.get("test_image_path") else "未完成"
             values = [
                 row.get("id"),
                 self._final_optical_offset(row),
@@ -330,7 +340,7 @@ class RecordsView(QWidget):
                 row.get("timestamp"),
                 self._base_camera_name(row),
                 self._test_camera_name(row),
-                "X: {:.4f}°, Y: {:.4f}°".format(row.get("base_offset_x") or 0, row.get("base_offset_y") or 0),
+                self._stage_optical_offset(row, "base"),
                 test_offset,
                 row.get("remark"),
             ]
@@ -377,11 +387,24 @@ class RecordsView(QWidget):
 
     @staticmethod
     def _final_optical_offset(row) -> str:
-        if not row.get("test_image_path"):
+        difference = optical_difference_from_row(row)
+        if difference.status == "incomplete":
             return "未完成"
-        x = float(row.get("base_offset_x") or 0.0) + float(row.get("test_offset_x") or 0.0)
-        y = float(row.get("base_offset_y") or 0.0) + float(row.get("test_offset_y") or 0.0)
-        return "X: {:.4f}°, Y: {:.4f}°".format(x, y)
+        if not difference.valid:
+            return "无效"
+        return "X: {:.4f}°, Y: {:.4f}°".format(difference.angle_x_deg, difference.angle_y_deg)
+
+    @staticmethod
+    def _stage_optical_offset(row, prefix: str) -> str:
+        values = (
+            row.get("{}_centroid_x".format(prefix)),
+            row.get("{}_centroid_y".format(prefix)),
+            row.get("{}_offset_x".format(prefix)),
+            row.get("{}_offset_y".format(prefix)),
+        )
+        if any(value is None for value in values):
+            return "无效"
+        return "X: {:.4f}°, Y: {:.4f}°".format(float(values[2]), float(values[3]))
 
     @staticmethod
     def _base_camera_name(row) -> str:

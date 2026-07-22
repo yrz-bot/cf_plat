@@ -1,6 +1,7 @@
 import json
 import re
 import time
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from plat_optics.domain.enums import CommandEncoding
@@ -156,10 +157,18 @@ def _motor_command_plan(command_key: str, params: Dict[str, Any]) -> Tuple[List[
 
 
 def _encode_delay_time(params: Dict[str, Any]) -> bytes:
-    delay_time_us = _to_int(params.get("delay_time_us"), "delay_time_us")
-    _validate_range(delay_time_us, "delay_time_us", 1, 200)
-    delay_time_ns = delay_time_us * 1000
-    value_16bit = delay_time_ns // 20
+    try:
+        delay_time_us = Decimal(str(params.get("delay_time_us")))
+    except (InvalidOperation, TypeError, ValueError):
+        raise CommandError("delay_time_us 必须是有效数字")
+    if not delay_time_us.is_finite():
+        raise CommandError("delay_time_us 必须是有效数字")
+    _validate_range(delay_time_us, "delay_time_us", Decimal("1"), Decimal("200"))
+    delay_time_ns = delay_time_us * Decimal("1000")
+    value_20ns = delay_time_ns / Decimal("20")
+    if value_20ns != value_20ns.to_integral_value():
+        raise CommandError("delay_time_us 必须以 0.02 us 为步进")
+    value_16bit = int(value_20ns)
     byte2 = (value_16bit >> 8) & 0xFF
     byte3 = value_16bit & 0xFF
     checksum = (0xAB + byte2 + byte3) % 256
@@ -263,7 +272,7 @@ COMMAND_REGISTRY = {
         "open": _spec("delay_module", "open", "打开延时模块", CommandEncoding.HEX, template="5a ad 01 00 ae", validator=_exact_hex_validator("aa bb cc dd 01")),
         "close": _spec("delay_module", "close", "关闭延时模块", CommandEncoding.HEX, template="5a ad 00 00 ad", validator=_exact_hex_validator("aa bb cc dd 00")),
         "delay_time_add_4ns": _spec("delay_module", "delay_time_add_4ns", "延时增加4ns", CommandEncoding.HEX, template="5a ac 0a 00 b6", validator=_exact_hex_validator("aa bb cc dd 02")),
-        "set_delay_time": _spec("delay_module", "set_delay_time", "设置延时时间", CommandEncoding.DYNAMIC, params=[_param("delay_time_us", "延时(us)", "int", 1, 200, 1)], encoder=_encode_delay_time, validator=_exact_hex_validator("aa bb cc dd 03")),
+        "set_delay_time": _spec("delay_module", "set_delay_time", "设置延时时间", CommandEncoding.DYNAMIC, params=[_param("delay_time_us", "延时(us)", "float", 1, 200, 1)], encoder=_encode_delay_time, validator=_exact_hex_validator("aa bb cc dd 03")),
     },
     "rail_motor": {},
     "serial_laser": {},

@@ -1,3 +1,4 @@
+import threading
 import unittest
 from pathlib import Path
 
@@ -19,9 +20,25 @@ class EchoClient:
         return bytes(payload)
 
 
+class BlockingEchoClient(EchoClient):
+    def __init__(self, block_on_request):
+        super().__init__()
+        self.block_on_request = int(block_on_request)
+        self.blocked = threading.Event()
+        self.release = threading.Event()
+
+    def send(self, payload, wait_response=True):
+        self.requests.append(bytes(payload))
+        if len(self.requests) == self.block_on_request:
+            self.blocked.set()
+            if not self.release.wait(2.0):
+                raise RuntimeError("test client release timed out")
+        return bytes(payload)
+
+
 class FakeManager:
-    def __init__(self):
-        self.echo = EchoClient()
+    def __init__(self, client=None):
+        self.echo = client or EchoClient()
 
     def client(self, device_key):
         return self.echo
@@ -53,8 +70,8 @@ def rail_config():
     }
 
 
-def rail_service():
-    manager = FakeManager()
+def rail_service(client=None):
+    manager = FakeManager(client)
     endpoints = {
         "rail_motor": SerialEndpoint(
             device_key="rail_motor",
@@ -124,6 +141,67 @@ class RailMotorProtocolTests(unittest.TestCase):
         self.assertEqual(frames[1], "01 06 60 0f 00 64 a6 22")
         self.assertEqual(frames[2], "01 06 60 10 00 1e 16 07")
         self.assertEqual(frames[-1], "01 06 60 02 00 20 37 d2")
+
+    def test_stop_cancels_active_sequence_before_final_start_frame(self):
+        client = BlockingEchoClient(block_on_request=4)
+        service, _manager = rail_service(client)
+        operation_token = service.reserve_operation()
+        results = {}
+
+        normal_thread = threading.Thread(
+            target=lambda: results.setdefault("normal", service.run_continuous("right", 600, operation_token))
+        )
+        normal_thread.start()
+        self.assertTrue(client.blocked.wait(1.0))
+
+        stop_request = service.request_stop()
+        stop_thread = threading.Thread(
+            target=lambda: results.setdefault("stop", service.stop(stop_request))
+        )
+        stop_thread.start()
+        client.release.set()
+        normal_thread.join(2.0)
+        stop_thread.join(2.0)
+
+        start_frame = build_write_single_register(1, 0x6002, 0x0010)
+        stop_frame = build_write_single_register(1, 0x6002, 0x0040)
+        self.assertFalse(results["normal"].success)
+        self.assertIn("停止指令取消", results["normal"].message)
+        self.assertNotIn(start_frame, client.requests)
+        self.assertEqual(client.requests[-1], stop_frame)
+        self.assertTrue(results["stop"].success)
+
+    def test_stop_cancels_operation_waiting_for_sequence_lock(self):
+        client = BlockingEchoClient(block_on_request=1)
+        service, _manager = rail_service(client)
+        first_token = service.reserve_operation()
+        second_token = service.reserve_operation()
+        results = {}
+
+        first_thread = threading.Thread(
+            target=lambda: results.setdefault("first", service.home(first_token))
+        )
+        second_thread = threading.Thread(
+            target=lambda: results.setdefault("second", service.move_relative("right", 100, second_token))
+        )
+        first_thread.start()
+        self.assertTrue(client.blocked.wait(1.0))
+        second_thread.start()
+
+        stop_request = service.request_stop()
+        stop_thread = threading.Thread(
+            target=lambda: results.setdefault("stop", service.emergency_stop(stop_request))
+        )
+        stop_thread.start()
+        client.release.set()
+        first_thread.join(2.0)
+        second_thread.join(2.0)
+        stop_thread.join(2.0)
+
+        self.assertFalse(results["first"].success)
+        self.assertFalse(results["second"].success)
+        self.assertEqual(results["second"].request_bytes, b"")
+        self.assertEqual(client.requests[-1], build_write_single_register(1, 0x6002, 0x0040))
 
 
 class ConfigServiceRailTests(unittest.TestCase):
