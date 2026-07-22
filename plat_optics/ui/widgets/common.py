@@ -1,3 +1,5 @@
+import numpy as np
+
 from PySide2.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
 from PySide2.QtGui import QImage, QPainter, QPen, QPixmap
 from PySide2.QtWidgets import (
@@ -113,14 +115,23 @@ class ButtonBusyIndicator:
 def pixmap_from_cv(image) -> QPixmap:
     if image is None:
         return QPixmap()
-    if len(image.shape) == 2:
-        height, width = image.shape
-        qimage = QImage(image.data, width, height, width, QImage.Format_Grayscale8).copy()
+    image = np.asarray(image)
+    if image.ndim == 2:
+        grayscale = np.ascontiguousarray(image)
+        height, width = grayscale.shape
+        qimage = QImage(
+            grayscale.data,
+            width,
+            height,
+            int(grayscale.strides[0]),
+            QImage.Format_Grayscale8,
+        ).copy()
         return QPixmap.fromImage(qimage)
-    rgb = image[:, :, ::-1]
-    height, width, channels = rgb.shape
-    bytes_per_line = channels * width
-    qimage = QImage(rgb.data, width, height, bytes_per_line, QImage.Format_RGB888).copy()
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("仅支持灰度或 BGR 三通道图像")
+    rgb = np.ascontiguousarray(image[:, :, ::-1])
+    height, width, _channels = rgb.shape
+    qimage = QImage(rgb.data, width, height, int(rgb.strides[0]), QImage.Format_RGB888).copy()
     return QPixmap.fromImage(qimage)
 
 
