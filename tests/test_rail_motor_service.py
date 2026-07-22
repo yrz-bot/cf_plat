@@ -91,6 +91,10 @@ class RailMotorProtocolTests(unittest.TestCase):
         self.assertEqual(frames[3], "01 06 62 03 02 58 66 e8")
         self.assertEqual(frames[-1], "01 06 60 02 00 10 37 c6")
 
+        left = service.move_relative("left", 10000)
+        self.assertTrue(left.success)
+        self.assertEqual(left.params["signed_pulses"], -10000)
+
     def test_continuous_right_and_safety_commands(self):
         service, _manager = rail_service()
         continuous = service.run_continuous("right", 600)
@@ -100,8 +104,14 @@ class RailMotorProtocolTests(unittest.TestCase):
         self.assertEqual(frames[1], "01 06 62 03 02 58 66 e8")
         self.assertEqual(frames[-1], "01 06 60 02 00 10 37 c6")
 
+        left = service.run_continuous("left", 600)
+        self.assertTrue(left.success)
+        self.assertEqual(left.params["signed_speed_rpm"], -600)
+
         stop = service.stop()
         self.assertEqual(stop.request_bytes.hex(" "), "01 06 60 02 00 40 37 fa")
+        emergency_stop = service.emergency_stop()
+        self.assertEqual(emergency_stop.request_bytes.hex(" "), "01 06 60 02 00 40 37 fa")
         clear_alarm = service.clear_alarm()
         self.assertEqual(clear_alarm.request_bytes.hex(" "), "01 06 00 33 11 11 b5 99")
 
