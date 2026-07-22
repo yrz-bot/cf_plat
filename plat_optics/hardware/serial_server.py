@@ -273,7 +273,7 @@ class SerialServerClient:
                 break
         if not chunks:
             raise SerialServerError("接收超时")
-            return b"".join(chunks)
+        return b"".join(chunks)
 
 
 class SerialPortClient:

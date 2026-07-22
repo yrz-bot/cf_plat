@@ -9,6 +9,7 @@ import numpy as np
 
 from plat_optics.domain.errors import OpticalAxisError
 from plat_optics.domain.models import OpticalAxisResult
+from plat_optics.domain.optical_results import calculate_optical_difference
 
 
 ROI = Optional[Tuple[int, int, int, int]]
@@ -67,11 +68,21 @@ class OpticalAxisService:
         test = self.load_image(test_path)
         bcx, bcy, _ = self.analyze_centroid(base, threshold, median_kernel_size, base_roi)
         tcx, tcy, _ = self.analyze_centroid(test, threshold, median_kernel_size, test_roi)
-        dx = tcx - bcx
-        dy = tcy - bcy
         pixel_size_mm = float(pixel_size_um) / 1000.0
-        angle_x = math.atan(dx * pixel_size_mm / float(focal_length_mm)) * 1000.0
-        angle_y = math.atan(dy * pixel_size_mm / float(focal_length_mm)) * 1000.0
+        base_angle_x = math.degrees(math.atan(bcx * pixel_size_mm / float(focal_length_mm)))
+        base_angle_y = math.degrees(math.atan(bcy * pixel_size_mm / float(focal_length_mm)))
+        test_angle_x = math.degrees(math.atan(tcx * pixel_size_mm / float(focal_length_mm)))
+        test_angle_y = math.degrees(math.atan(tcy * pixel_size_mm / float(focal_length_mm)))
+        difference = calculate_optical_difference(
+            bcx,
+            bcy,
+            tcx,
+            tcy,
+            base_angle_x,
+            base_angle_y,
+            test_angle_x,
+            test_angle_y,
+        )
         return OpticalAxisResult(
             base_image_path=str(base_path),
             test_image_path=str(test_path),
@@ -83,13 +94,13 @@ class OpticalAxisService:
             base_centroid_y=bcy,
             test_centroid_x=tcx,
             test_centroid_y=tcy,
-            delta_x_pixels=dx,
-            delta_y_pixels=dy,
-            distance_pixels=math.sqrt(dx * dx + dy * dy),
+            delta_x_pixels=difference.delta_x_pixels,
+            delta_y_pixels=difference.delta_y_pixels,
+            distance_pixels=difference.distance_pixels,
             focal_length_mm=float(focal_length_mm),
             pixel_size_um=float(pixel_size_um),
-            angle_x_mrad=angle_x,
-            angle_y_mrad=angle_y,
+            angle_x_mrad=difference.angle_x_mrad,
+            angle_y_mrad=difference.angle_y_mrad,
             threshold=int(threshold),
             median_kernel_size=int(median_kernel_size),
             base_roi_json=json.dumps(base_roi),
@@ -97,6 +108,14 @@ class OpticalAxisService:
             operator=operator,
             camera_name=camera_name,
             remark=remark,
+            base_focal_length=float(focal_length_mm),
+            base_pixel_size=float(pixel_size_um),
+            base_offset_x=base_angle_x,
+            base_offset_y=base_angle_y,
+            test_focal_length=float(focal_length_mm),
+            test_pixel_size=float(pixel_size_um),
+            test_offset_x=test_angle_x,
+            test_offset_y=test_angle_y,
         )
 
     def save_image_copy(self, source_path: str, image_dir: Path, prefix: str) -> str:

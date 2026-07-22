@@ -1,3 +1,4 @@
+import threading
 from typing import Dict, List, Tuple
 
 from plat_optics.domain.errors import CommandError, SerialServerError
@@ -50,8 +51,25 @@ class RailMotorService:
         self.serial_manager = serial_manager
         self.endpoints = endpoints
         self.config_provider = config_provider
+        self._operation_lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._operation_generation = 0
+        self._pending_stop_requests = 0
 
-    def run_continuous(self, direction: str, speed_rpm: int = None) -> CommandResult:
+    def reserve_operation(self) -> int:
+        with self._state_lock:
+            return self._operation_generation
+
+    def request_stop(self) -> int:
+        with self._state_lock:
+            self._operation_generation += 1
+            self._pending_stop_requests += 1
+            return self._operation_generation
+
+    def run_continuous(self, direction: str, speed_rpm: int = None, operation_token: int = None) -> CommandResult:
+        if operation_token is None:
+            operation_token = self.reserve_operation()
         cfg = self.config_provider()
         continuous = cfg["continuous"]
         sign = self._direction_sign(direction, continuous)
@@ -79,9 +97,12 @@ class RailMotorService:
                 (0x6205, decel),
                 (0x6002, 0x0010),
             ],
+            operation_token=operation_token,
         )
 
-    def move_relative(self, direction: str, pulses: int) -> CommandResult:
+    def move_relative(self, direction: str, pulses: int, operation_token: int = None) -> CommandResult:
+        if operation_token is None:
+            operation_token = self.reserve_operation()
         cfg = self.config_provider()
         continuous = cfg["continuous"]
         jog = cfg["jog"]
@@ -111,25 +132,18 @@ class RailMotorService:
                 (0x6205, decel),
                 (0x6002, 0x0010),
             ],
+            operation_token=operation_token,
         )
 
-    def stop(self) -> CommandResult:
-        return self._execute_steps(
-            "stop",
-            "导轨停止",
-            {},
-            [(0x6002, 0x0040)],
-        )
+    def stop(self, stop_request: int = None) -> CommandResult:
+        return self._execute_stop("stop", "导轨停止", stop_request)
 
-    def emergency_stop(self) -> CommandResult:
-        return self._execute_steps(
-            "emergency_stop",
-            "导轨急停",
-            {},
-            [(0x6002, 0x0040)],
-        )
+    def emergency_stop(self, stop_request: int = None) -> CommandResult:
+        return self._execute_stop("emergency_stop", "导轨急停", stop_request)
 
-    def home(self) -> CommandResult:
+    def home(self, operation_token: int = None) -> CommandResult:
+        if operation_token is None:
+            operation_token = self.reserve_operation()
         cfg = self.config_provider()
         home = cfg["home"]
         mode = self._non_negative_int(home["mode"], "mode")
@@ -155,15 +169,33 @@ class RailMotorService:
                 (0x6012, decel),
                 (0x6002, 0x0020),
             ],
+            operation_token=operation_token,
         )
 
-    def clear_alarm(self) -> CommandResult:
+    def clear_alarm(self, operation_token: int = None) -> CommandResult:
+        if operation_token is None:
+            operation_token = self.reserve_operation()
         return self._execute_steps(
             "clear_alarm",
             "导轨清报警",
             {},
             [(0x0033, 0x1111)],
+            operation_token=operation_token,
         )
+
+    def _execute_stop(self, command_key: str, command_label: str, stop_request: int = None) -> CommandResult:
+        if stop_request is None:
+            stop_request = self.request_stop()
+        try:
+            return self._execute_steps(
+                command_key,
+                command_label,
+                {},
+                [(0x6002, 0x0040)],
+                interrupt=True,
+            )
+        finally:
+            self._complete_stop_request()
 
     def _execute_steps(
         self,
@@ -171,6 +203,8 @@ class RailMotorService:
         command_label: str,
         params: Dict,
         steps: List[Tuple[int, int]],
+        operation_token: int = None,
+        interrupt: bool = False,
     ) -> CommandResult:
         endpoint = self.endpoints[RAIL_DEVICE_KEY]
         requests = []
@@ -179,8 +213,24 @@ class RailMotorService:
         message = "命令执行成功"
         try:
             client = self.serial_manager.client(RAIL_DEVICE_KEY)
-            for address, value in steps:
-                self._write_register(client, endpoint.slave_id, address, value, requests, responses)
+            if interrupt:
+                for address, value in steps:
+                    self._write_register(client, endpoint.slave_id, address, value, requests, responses)
+            else:
+                if operation_token is None:
+                    operation_token = self.reserve_operation()
+                with self._operation_lock:
+                    self._ensure_operation_current(operation_token)
+                    for address, value in steps:
+                        self._write_register(
+                            client,
+                            endpoint.slave_id,
+                            address,
+                            value,
+                            requests,
+                            responses,
+                            operation_token,
+                        )
         except (CommandError, SerialServerError) as exc:
             success = False
             message = str(exc)
@@ -200,12 +250,33 @@ class RailMotorService:
             },
         )
 
-    def _write_register(self, client, slave_id: int, address: int, value: int, requests: List[bytes], responses: List[bytes]) -> None:
+    def _write_register(
+        self,
+        client,
+        slave_id: int,
+        address: int,
+        value: int,
+        requests: List[bytes],
+        responses: List[bytes],
+        operation_token: int = None,
+    ) -> None:
         request = build_write_single_register(slave_id, address, int(value) & 0xFFFF)
-        requests.append(request)
-        response = client.send(request, wait_response=True)
+        with self._send_lock:
+            if operation_token is not None:
+                self._ensure_operation_current(operation_token)
+            requests.append(request)
+            response = client.send(request, wait_response=True)
         responses.append(response)
         self._validate_write_response(request, response)
+
+    def _ensure_operation_current(self, operation_token: int) -> None:
+        with self._state_lock:
+            if self._pending_stop_requests or operation_token != self._operation_generation:
+                raise CommandError("导轨命令已被停止指令取消")
+
+    def _complete_stop_request(self) -> None:
+        with self._state_lock:
+            self._pending_stop_requests = max(0, self._pending_stop_requests - 1)
 
     @staticmethod
     def _validate_write_response(request: bytes, response: bytes) -> None:

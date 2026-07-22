@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from plat_optics.domain.models import CommandResult, OpticalAxisResult
+from plat_optics.domain.optical_results import normalize_optical_row, optical_difference_from_row
 from plat_optics.storage.database import Database
 
 
@@ -341,7 +342,7 @@ class OpticalAxisRepository:
             cur.execute(query, params)
         else:
             cur.execute(query + " LIMIT ? OFFSET ?", params + [int(limit), int(offset)])
-        rows = [dict(row) for row in cur.fetchall()]
+        rows = [normalize_optical_row(dict(row)) for row in cur.fetchall()]
         conn.close()
         return rows
 
@@ -382,10 +383,23 @@ class OpticalAxisRepository:
         ws.title = "光轴一致性测试"
         headers = ["ID", "时间", "操作员", "光轴偏移角度X(°)", "光轴偏移角度Y(°)", "基准相机", "测试相机", "基准质心X", "基准质心Y", "测试质心X", "测试质心Y", "像素差X", "像素差Y", "角度X(mrad)", "角度Y(mrad)", "备注"]
         ws.append(headers)
-        for row in rows:
-            final_offset_x = (row.get("base_offset_x") or 0.0) + (row.get("test_offset_x") or 0.0) if row.get("test_image_path") else None
-            final_offset_y = (row.get("base_offset_y") or 0.0) + (row.get("test_offset_y") or 0.0) if row.get("test_image_path") else None
-            ws.append([row.get("id"), row.get("timestamp"), row.get("operator"), final_offset_x, final_offset_y, self._base_camera_name(row), self._test_camera_name(row), row.get("base_centroid_x"), row.get("base_centroid_y"), row.get("test_centroid_x"), row.get("test_centroid_y"), row.get("delta_x_pixels"), row.get("delta_y_pixels"), row.get("angle_x_mrad"), row.get("angle_y_mrad"), row.get("remark")])
+        for source_row in rows:
+            row = normalize_optical_row(source_row)
+            difference = optical_difference_from_row(row)
+            if difference.valid:
+                final_offset_x = difference.angle_x_deg
+                final_offset_y = difference.angle_y_deg
+                delta_x = difference.delta_x_pixels
+                delta_y = difference.delta_y_pixels
+                angle_x_mrad = difference.angle_x_mrad
+                angle_y_mrad = difference.angle_y_mrad
+            elif difference.status == "incomplete":
+                final_offset_x = final_offset_y = None
+                delta_x = delta_y = angle_x_mrad = angle_y_mrad = None
+            else:
+                final_offset_x = final_offset_y = "无效"
+                delta_x = delta_y = angle_x_mrad = angle_y_mrad = "无效"
+            ws.append([row.get("id"), row.get("timestamp"), row.get("operator"), final_offset_x, final_offset_y, self._base_camera_name(row), self._test_camera_name(row), row.get("base_centroid_x"), row.get("base_centroid_y"), row.get("test_centroid_x"), row.get("test_centroid_y"), delta_x, delta_y, angle_x_mrad, angle_y_mrad, row.get("remark")])
         wb.save(str(path))
 
     def export_pdf(self, path: Path, rows: Optional[List[Dict]] = None) -> None:
@@ -397,7 +411,9 @@ class OpticalAxisRepository:
         pdf = canvas.Canvas(str(path), pagesize=A4)
         width, height = A4
         font_name = _pdf_font_name()
-        for index, row in enumerate(rows):
+        for index, source_row in enumerate(rows):
+            row = normalize_optical_row(source_row)
+            difference = optical_difference_from_row(row)
             if index:
                 pdf.showPage()
             y = height - 42
@@ -406,6 +422,20 @@ class OpticalAxisRepository:
             pdf.setFont(font_name, 9)
             pdf.drawRightString(width - 40, y, "记录 #{}".format(row.get("id", "")))
             y -= 28
+            if difference.valid:
+                pixel_offset = "X: {}, Y: {}, 距离: {}".format(
+                    self._fmt(difference.delta_x_pixels, 3),
+                    self._fmt(difference.delta_y_pixels, 3),
+                    self._fmt(difference.distance_pixels, 3),
+                )
+                angle_offset = "X: {} mrad, Y: {} mrad".format(
+                    self._fmt(difference.angle_x_mrad, 3),
+                    self._fmt(difference.angle_y_mrad, 3),
+                )
+            elif difference.status == "incomplete":
+                pixel_offset = angle_offset = "未完成"
+            else:
+                pixel_offset = angle_offset = "无效（{}）".format(difference.reason)
             fields = [
                 ("测试时间", row.get("timestamp")),
                 ("操作员", row.get("operator")),
@@ -413,8 +443,8 @@ class OpticalAxisRepository:
                 ("测试相机", self._test_camera_name(row)),
                 ("基准质心", "X: {}, Y: {}".format(self._fmt(row.get("base_centroid_x"), 2), self._fmt(row.get("base_centroid_y"), 2))),
                 ("测试质心", "X: {}, Y: {}".format(self._fmt(row.get("test_centroid_x"), 2), self._fmt(row.get("test_centroid_y"), 2))),
-                ("像素偏移", "X: {}, Y: {}, 距离: {}".format(self._fmt(row.get("delta_x_pixels"), 3), self._fmt(row.get("delta_y_pixels"), 3), self._fmt(row.get("distance_pixels"), 3))),
-                ("角度偏移", "X: {} mrad, Y: {} mrad".format(self._fmt(row.get("angle_x_mrad"), 3), self._fmt(row.get("angle_y_mrad"), 3))),
+                ("像素偏移", pixel_offset),
+                ("角度偏移", angle_offset),
                 ("基准参数", "焦距 {} mm, 像元 {} um".format(self._fmt(row.get("base_focal_length"), 3), self._fmt(row.get("base_pixel_size"), 3))),
                 ("测试参数", "焦距 {} mm, 像元 {} um".format(self._fmt(row.get("test_focal_length") or row.get("focal_length_mm"), 3), self._fmt(row.get("test_pixel_size") or row.get("pixel_size_um"), 3))),
                 ("阈值/滤波", "{} / {}".format(row.get("threshold"), row.get("median_kernel_size"))),

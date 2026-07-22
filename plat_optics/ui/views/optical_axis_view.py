@@ -37,6 +37,7 @@ from PySide2.QtWidgets import (
 )
 
 from plat_optics.domain.models import OpticalAxisResult
+from plat_optics.domain.optical_results import calculate_optical_difference
 from plat_optics.hardware.camera_mvs import MvsNoDataError
 from plat_optics.ui.widgets.common import ButtonBusyIndicator, Panel, ThreadRunner, pixmap_from_cv
 
@@ -1710,11 +1711,15 @@ class OpticalAxisView(QWidget):
             return
         pixel_size, focal_length = dialog.values()
         if self.current_centroid is None:
-            confirm = QMessageBox.question(self, "提示", "当前未检测到有效的质心数据，是否记录为 100 / 100？")
+            confirm = QMessageBox.question(
+                self,
+                "提示",
+                "当前未检测到有效的质心数据，将保留图像并把结果标记为无效，是否继续记录？",
+            )
             if confirm != QMessageBox.Yes:
                 return
-            offset_x, offset_y = 100.0, 100.0
-            cx, cy = -1.0, -1.0
+            offset_x, offset_y = None, None
+            cx, cy = None, None
         else:
             cx, cy = self.current_centroid
             ox, oy = self._optical_center()
@@ -1727,8 +1732,8 @@ class OpticalAxisView(QWidget):
     def _save_axis_stage(self, stage, cx, cy, offset_x, offset_y, pixel_size, focal_length) -> None:
         image_path = self._save_current_frame(stage)
         h, w = self.current_image.shape[:2]
-        angle_x = self._calc_angle(pixel_size, focal_length, offset_x)
-        angle_y = self._calc_angle(pixel_size, focal_length, offset_y)
+        angle_x = self._calc_angle(pixel_size, focal_length, offset_x) if offset_x is not None else None
+        angle_y = self._calc_angle(pixel_size, focal_length, offset_y) if offset_y is not None else None
         data = {
             "image_path": image_path,
             "width": w,
@@ -1769,10 +1774,18 @@ class OpticalAxisView(QWidget):
         base = self.base_data or {}
         test = self.test_data or {}
         has_test = bool(test)
-        dx = (test.get("centroid_x", 0.0) - base.get("centroid_x", 0.0)) if has_test else 0.0
-        dy = (test.get("centroid_y", 0.0) - base.get("centroid_y", 0.0)) if has_test else 0.0
         test_pixel = float(test.get("pixel_size", 0.0))
         test_focal = float(test.get("focal_length", 0.0))
+        difference = calculate_optical_difference(
+            base.get("centroid_x"),
+            base.get("centroid_y"),
+            test.get("centroid_x") if has_test else None,
+            test.get("centroid_y") if has_test else None,
+            base.get("angle_x_deg"),
+            base.get("angle_y_deg"),
+            test.get("angle_x_deg") if has_test else None,
+            test.get("angle_y_deg") if has_test else None,
+        )
         return OpticalAxisResult(
             base_image_path=base.get("image_path", ""),
             test_image_path=test.get("image_path", ""),
@@ -1780,17 +1793,17 @@ class OpticalAxisView(QWidget):
             base_height=int(base.get("height", 0)),
             test_width=int(test.get("width", 0)),
             test_height=int(test.get("height", 0)),
-            base_centroid_x=float(base.get("centroid_x", 0.0)),
-            base_centroid_y=float(base.get("centroid_y", 0.0)),
-            test_centroid_x=float(test.get("centroid_x", 0.0)),
-            test_centroid_y=float(test.get("centroid_y", 0.0)),
-            delta_x_pixels=dx,
-            delta_y_pixels=dy,
-            distance_pixels=math.sqrt(dx * dx + dy * dy),
+            base_centroid_x=base.get("centroid_x"),
+            base_centroid_y=base.get("centroid_y"),
+            test_centroid_x=test.get("centroid_x") if has_test else None,
+            test_centroid_y=test.get("centroid_y") if has_test else None,
+            delta_x_pixels=difference.delta_x_pixels,
+            delta_y_pixels=difference.delta_y_pixels,
+            distance_pixels=difference.distance_pixels,
             focal_length_mm=float(test.get("focal_length", base.get("focal_length", 0.0))),
             pixel_size_um=float(test.get("pixel_size", base.get("pixel_size", 0.0))),
-            angle_x_mrad=self._calc_angle(test_pixel, test_focal, dx) * 1000.0 if has_test else 0.0,
-            angle_y_mrad=self._calc_angle(test_pixel, test_focal, dy) * 1000.0 if has_test else 0.0,
+            angle_x_mrad=difference.angle_x_mrad,
+            angle_y_mrad=difference.angle_y_mrad,
             threshold=self.threshold_spin.value(),
             median_kernel_size=self.median_spin.value(),
             base_roi_json=json.dumps(base.get("roi")),
@@ -1804,12 +1817,12 @@ class OpticalAxisView(QWidget):
             test_camera_name=test.get("camera_name", ""),
             base_focal_length=float(base.get("focal_length", 0.0)),
             base_pixel_size=float(base.get("pixel_size", 0.0)),
-            base_offset_x=float(base.get("angle_x_deg", 0.0)),
-            base_offset_y=float(base.get("angle_y_deg", 0.0)),
+            base_offset_x=base.get("angle_x_deg"),
+            base_offset_y=base.get("angle_y_deg"),
             test_focal_length=test_focal,
             test_pixel_size=test_pixel,
-            test_offset_x=float(test.get("angle_x_deg", 0.0)),
-            test_offset_y=float(test.get("angle_y_deg", 0.0)),
+            test_offset_x=test.get("angle_x_deg") if has_test else None,
+            test_offset_y=test.get("angle_y_deg") if has_test else None,
         )
 
     def _persist_base_record(self) -> None:
@@ -2091,8 +2104,8 @@ class OpticalAxisView(QWidget):
             self._field(self.test_data, "offset_x"), self._field(self.test_data, "offset_y"), self._field(self.test_data, "angle_x_deg"), self._field(self.test_data, "angle_y_deg")
         ))
         self.total_offset_label.setText("光轴偏移角度：X={}°，Y={}°".format(
-            self._angle_sum("angle_x_deg"),
-            self._angle_sum("angle_y_deg"),
+            self._angle_difference("angle_x_deg"),
+            self._angle_difference("angle_y_deg"),
         ))
 
     def _refresh_image_info(self) -> None:
@@ -2144,17 +2157,28 @@ class OpticalAxisView(QWidget):
         if not data:
             return "-"
         value = data.get(key)
+        if value is None:
+            return "-"
         if isinstance(value, float):
             return "{:.3f}".format(value)
         return value
 
-    def _angle_sum(self, key):
+    def _angle_difference(self, key):
         if not self.base_data or not self.test_data:
             return "-"
-        try:
-            value = float(self.base_data.get(key, 0.0)) + float(self.test_data.get(key, 0.0))
-        except (TypeError, ValueError):
-            return "-"
+        difference = calculate_optical_difference(
+            self.base_data.get("centroid_x"),
+            self.base_data.get("centroid_y"),
+            self.test_data.get("centroid_x"),
+            self.test_data.get("centroid_y"),
+            self.base_data.get("angle_x_deg"),
+            self.base_data.get("angle_y_deg"),
+            self.test_data.get("angle_x_deg"),
+            self.test_data.get("angle_y_deg"),
+        )
+        if not difference.valid:
+            return "无效"
+        value = getattr(difference, key)
         return "{:.3f}".format(value)
 
     @staticmethod
